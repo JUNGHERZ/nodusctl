@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""nodectl-mcp – one MCP server for all nodectl nodes.
+"""Nodus MCP server (nodectl-mcp) – one MCP server for all nodes that run nodectl.
 
 One connector, many nodes: every tool takes a `node` parameter. The server talks to the nodes over SSH
-(variant A: locally with your nctl access; variant B: on a server with its own gateway keys, which may only run
+(variant A: locally with your nodusctl access; variant B: on a server with its own gateway keys, which may only run
 nodectl commands within their scope). Secrets never pass through the model: the user sets values through
 one-time links, and outputs contain only fingerprints.
 
@@ -12,7 +12,7 @@ one-time links, and outputs contain only fingerprints.
   nodectl-mcp url [--rotate]        show the connector URL (generate a new token with --rotate)
 
 Configuration: --config <file> | $NODECTL_MCP_CONFIG | $NCTL_CONFIG | ~/.config/nodectl/nodes.json
-(same format as nctl, extended with identity, known_hosts, gateway, http and an optional "name" = fleet name,
+(same format as nodusctl, extended with identity, known_hosts, gateway, http and an optional "name" = fleet name,
 so that two separate fleets can be told apart as two connectors in the same chat).
 """
 from __future__ import annotations
@@ -72,7 +72,7 @@ CONF_PATH = config_path(_argv_config())
 
 
 def verbund_name() -> str | None:
-    """Optional "name" in the config: lets two separate nodectl groups run as two connectors in one chat."""
+    """Optional "name" in the config: lets two separate Nodus fleets run as two connectors in one chat."""
     try:
         n = json.loads(CONF_PATH.read_text()).get("name")
     except (OSError, ValueError):
@@ -564,7 +564,7 @@ def _move(job: dict, app: str, src: dict, dst: dict, force: bool, keep: bool, dn
                         auto.update({"old_url": hook_old.get("url"), "new_url": new_url,
                                      "webhook": f"still points to the old node on GitHub (ignored there) – until it is changed, "
                                                 f"polling deploys every {hook_old.get('poll_minutes')} min",
-                                     "fix": f"User, with gh: nctl github connect {dst['name']} {app} --replace-url {hook_old.get('url')} "
+                                     "fix": f"User, with gh: nodusctl github connect {dst['name']} {app} --replace-url {hook_old.get('url')} "
                                             f"(or change the webhook URL in the repo settings)"})
             handoff = None
             if not keep and doms:  # first: old node passes the domains on (devices with a cached old address)
@@ -622,7 +622,7 @@ def _move(job: dict, app: str, src: dict, dst: dict, force: bool, keep: bool, dn
 
 # --------------------------------------------------------------------------- server
 
-INSTRUCTIONS = """nodectl manages Ubuntu Docker nodes (apps, Traefik/SSL, deploys, .env, volumes, backups, metrics).
+INSTRUCTIONS = """Nodus manages Ubuntu Docker nodes through nodectl (apps, Traefik/SSL, deploys, .env, volumes, backups, metrics).
 Rules:
 - Every tool needs `node` (list: nodes_list). Read first (node_status, app_get, plan), then change.
 - Destructive actions (app_remove, app_adopt, app_move, backup restore, viewing/editing .env) take two steps:
@@ -646,14 +646,14 @@ Rules:
 - Ports: [[port]] can also be a range (published = "10000-10100"); allow_from = ["network/xx"] lets only these senders
   through (iptables, IPv4 only). Current state: nodectl_read(command="firewall show").
 - Commands/scripts in containers only via app_exec (preview + confirmation; output without .env values); never print secrets.
-- Root steps (setting up nodes, migrating Easypanel) do not run through this server but locally with nctl.
-- App format and workflows: resource nodectl://guide (and nodectl://guide/<topic>)."""
+- Root steps (setting up nodes, migrating Easypanel) do not run through this server but locally with nodusctl.
+- App format and workflows: resource nodus://guide (and nodus://guide/<topic>)."""
 
 VERBUND = verbund_name()
-SERVER_NAME = "nodectl" + (f"-{re.sub(r'[^a-z0-9-]+', '-', VERBUND.lower()).strip('-')}" if VERBUND else "")
+SERVER_NAME = "nodus" + (f"-{re.sub(r'[^a-z0-9-]+', '-', VERBUND.lower()).strip('-')}" if VERBUND else "")
 if VERBUND:
-    INSTRUCTIONS = (f"This connector controls the nodectl fleet '{VERBUND}' – only its nodes. If the chat has other "
-                    f"nodectl connectors, each node name belongs to exactly one fleet (nodes_list).\n"
+    INSTRUCTIONS = (f"This connector controls the Nodus fleet '{VERBUND}' – only its nodes. If the chat has other "
+                    f"Nodus connectors, each node name belongs to exactly one fleet (nodes_list).\n"
                     + INSTRUCTIONS)
 try:
     mcp = _Server(SERVER_NAME, instructions=INSTRUCTIONS, version=VERSION, log_level="WARNING")
@@ -698,7 +698,7 @@ async def nodes_list(check: bool = False) -> dict:
             for n in nodes:
                 tg.start_soon(probe, n)
     return {"ok": True, "verbund": VERBUND, "nodes": out, "count": len(out),
-            "note": "Setting up (init) or migrating new nodes is a root step, run locally: nctl node add/init/migrate"}
+            "note": "Setting up (init) or migrating new nodes is a root step, run locally: nodusctl node add/init/migrate"}
 
 
 @tool("Node status", RO)
@@ -780,7 +780,7 @@ async def app_define(node: str, app: str, toml: str, replace: bool = False) -> d
       from = ["old.example", "www.old.example"]
       to = "https://new.example"        # permanent = false → 302, keep_path = false → always to the home page
     Only redirects, no container: type = "redirect" with [[redirect]] blocks.
-    Full reference: resource nodectl://guide/apps. No secrets in the file – use app_env for those."""
+    Full reference: resource nodus://guide/apps. No secrets in the file – use app_env for those."""
     check_name(app)
     if len(toml) > 64_000:
         raise ToolError("USAGE", "App file too large (max. 64 KB)")
@@ -1485,7 +1485,7 @@ async def app_webhook(node: str, app: str, op: Literal["show", "enable", "disabl
     enable: turn on the webhook (the node also polls every 15 min); poll_only=true polling only
     (poll_minutes, default 2). The read key must be registered on GitHub (github_deploy).
     link: one-time link for the user with URL and secret to enter in GitHub (Settings → Webhooks).
-    Faster locally: nctl github connect <node> <app> (with gh). rotate: new secret (two steps).
+    Faster locally: nodusctl github connect <node> <app> (with gh). rotate: new secret (two steps).
     disable: back to manual."""
     check_name(app)
     if op == "show":
@@ -1559,8 +1559,8 @@ async def github_deploy(node: str, app: str) -> dict:
     """For a dockerfile app with a private repo: creates the node's read key (if needed) and says where to
     register it on GitHub (deploy key without write access). Lists existing auto-deploy keys.
     Auto-deploy is then easiest via webhook: app_webhook(op="enable"), secret via app_webhook(op="link") – or
-    everything in one step locally with gh: nctl github connect <node> <app>. Alternative, GitHub Action:
-    nctl github-key <node> <app> --repo owner/name."""
+    everything in one step locally with gh: nodusctl github connect <node> <app>. Alternative, GitHub Action:
+    nodusctl github-key <node> <app> --repo owner/name."""
     check_name(app)
     rk = await nodectl(node, ["repokey", app])
     dk = await nodectl(node, ["deploykey", "ls"])
@@ -1568,7 +1568,7 @@ async def github_deploy(node: str, app: str) -> dict:
     return {"ok": rk.get("ok", False), "node": node, "read_key": rk.get("data") or rk.get("error"),
             "auto_deploy_keys": keys,
             "next": [f"app_webhook(node='{node}', app='{app}', op='enable')",
-                     f"locally with gh, all in one: nctl github connect {node} {app}"]}
+                     f"locally with gh, all in one: nodusctl github connect {node} {app}"]}
 
 
 READ_COMMANDS = {"describe", "version", "status", "audit", "app ls", "app show", "plan", "logs", "env ls", "env check",
@@ -1615,23 +1615,32 @@ def read_guide(topic: str) -> str:
     return re.sub(r"\A---\n.*?\n---\n", "", text, flags=re.S)  # drop skill frontmatter
 
 
-@mcp.resource("nodectl://guide", name="guide", title="nodectl guide", mime_type="text/markdown",
-              description="Working rules and workflows (same content as the nodectl skill)")
+@mcp.resource("nodus://guide", name="guide", title="Nodus guide", mime_type="text/markdown",
+              description="Working rules and workflows (same content as the Nodus skill)")
 def guide_index() -> str:
     return read_guide("")
 
 
-@mcp.resource("nodectl://guide/{topic}", name="guide_topic", title="nodectl guide: topic", mime_type="text/markdown",
+@mcp.resource("nodus://guide/{topic}", name="guide_topic", title="Nodus guide: topic", mime_type="text/markdown",
               description="Topics: setup, apps, secrets, migration, move-backup, troubleshooting, mcp")
 def guide_topic(topic: str) -> str:
     return read_guide(topic)
 
 
-@mcp.resource("nodectl://nodes", name="nodes", title="Nodes", mime_type="application/json",
+@mcp.resource("nodus://nodes", name="nodes", title="Nodes", mime_type="application/json",
               description="Configured nodes (without keys)")
 def nodes_resource() -> str:
     nodes = load_config()["nodes"]
     return json.dumps({n: {"host": c["host"], "access": "gateway" if c.get("gateway") else "ssh"} for n, c in nodes.items()})
+
+
+# nodectl:// – the addresses before 1.0, kept so that older prompts and notes keep working
+mcp.resource("nodectl://guide", name="guide_legacy", title="Nodus guide (old address)", mime_type="text/markdown",
+             description="Same as nodus://guide")(guide_index)
+mcp.resource("nodectl://guide/{topic}", name="guide_topic_legacy", title="Nodus guide: topic (old address)",
+             mime_type="text/markdown", description="Same as nodus://guide/{topic}")(guide_topic)
+mcp.resource("nodectl://nodes", name="nodes_legacy", title="Nodes (old address)", mime_type="application/json",
+             description="Same as nodus://nodes")(nodes_resource)
 
 
 @mcp.prompt(title="Health check of all nodes")
@@ -1645,18 +1654,18 @@ def health_check() -> str:
 @mcp.prompt(title="Deploy GitHub app")
 def deploy_github_app(node: str, repo: str, domain: str) -> str:
     """Deploy a new app from a GitHub repo with a Dockerfile on a node."""
-    return (f"Deploy {repo} on node {node} at https://{domain}. Read nodectl://guide/apps first. "
+    return (f"Deploy {repo} on node {node} at https://{domain}. Read nodus://guide/apps first. "
             "Derive an app name from the repo, create the app with app_define (type dockerfile, [http] domain/port), "
             "check the read key with github_deploy (for a private repo, tell the user what to register on GitHub), "
             "run app_env(op='check') and have the user enter missing secrets via app_env(op='link'), then "
-            "app_run(action='deploy'). Finally, mention DNS and auto-deploy (nctl github-key).")
+            "app_run(action='deploy'). Finally, mention DNS and auto-deploy (nodusctl github-key).")
 
 
 @mcp.prompt(title="Plan Easypanel migration")
 def plan_easypanel_migration(node: str) -> str:
-    """Prepare the migration of an Easypanel server (running it is a root step with nctl)."""
-    return (f"Prepare the migration from Easypanel on node {node}. Read nodectl://guide/migration. "
-            "The steps inventory/export/uninstall/import run as root locally with `nctl node migrate`; "
+    """Prepare the migration of an Easypanel server (running it is a root step with nodusctl)."""
+    return (f"Prepare the migration from Easypanel on node {node}. Read nodus://guide/migration. "
+            "The steps inventory/export/uninstall/import run as root locally with `nodusctl node migrate`; "
             "explain to the user the order, the downtime, what happens to GitHub deploys from Easypanel and what "
             "they should back up beforehand. After the import, check with node_status/node_doctor.")
 
