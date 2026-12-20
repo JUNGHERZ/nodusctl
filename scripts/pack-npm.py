@@ -21,18 +21,17 @@ FILES = {
     "packages/npm/README.md": ("README.md", False),
     "LICENSE": ("LICENSE", False),
     "NOTICE": ("NOTICE", False),
-    "VERSION": ("VERSION", False),
     "nodusctl": ("nodusctl", True),
     "node/nodectl": ("node/nodectl", True),
     "node/init.sh": ("node/init.sh", True),
     "node/migrate-easypanel": ("node/migrate-easypanel", True),
     "mcp/nodectl_mcp.py": ("mcp/nodectl_mcp.py", True),
-    "mcp/install-mcp.sh": ("mcp/install-mcp.sh", True),
-    "mcp/install-local.sh": ("mcp/install-local.sh", True),
-    "mcp/Dockerfile": ("mcp/Dockerfile", False),
+    # templates for the app's own repository: `github-key` and `github connect --action` name them for copying
     "github/deploy.yml": ("github/deploy.yml", False),
     "github/nodus-deploy.yml": ("github/nodus-deploy.yml", False),
 }
+# Only what the installed client uses. The MCP server for a node (mcp/install-mcp.sh, mcp/Dockerfile) and
+# mcp/install-local.sh are run from a checkout of the repository; VERSION is read here, for package.json.
 
 
 def pack(out: Path) -> dict:

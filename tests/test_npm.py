@@ -15,13 +15,12 @@ from _helpers import REPO
 
 PACK = REPO / "scripts" / "pack-npm.py"
 EXPECTED = {
-    "LICENSE", "NOTICE", "README.md", "VERSION", "package.json", "bin/nodusctl.js", "nodusctl",
-    "node/nodectl", "node/init.sh", "node/migrate-easypanel",
-    "mcp/nodectl_mcp.py", "mcp/install-mcp.sh", "mcp/install-local.sh", "mcp/Dockerfile", "github/deploy.yml",
-    "github/nodus-deploy.yml",
+    "LICENSE", "NOTICE", "README.md", "package.json", "bin/nodusctl.js", "nodusctl",
+    "node/nodectl", "node/init.sh", "node/migrate-easypanel", "mcp/nodectl_mcp.py",
+    "github/deploy.yml", "github/nodus-deploy.yml",
 } | {f"skills/nodus/{p.name}" for p in (REPO / "skills" / "nodus").glob("*.md")}
 EXECUTABLE = {"bin/nodusctl.js", "nodusctl", "node/nodectl", "node/init.sh", "node/migrate-easypanel",
-              "mcp/nodectl_mcp.py", "mcp/install-mcp.sh", "mcp/install-local.sh"}
+              "mcp/nodectl_mcp.py"}
 
 
 def pack(out: Path) -> dict:

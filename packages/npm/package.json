@@ -41,7 +41,6 @@
     "mcp/",
     "skills/",
     "github/",
-    "VERSION",
     "NOTICE"
   ],
   "engines": {

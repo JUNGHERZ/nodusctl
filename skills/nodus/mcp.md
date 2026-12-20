@@ -35,7 +35,7 @@ environment, checks the nodes and prints the settings for each client:
 - Claude Desktop: an entry `nodus` under `mcpServers` in `claude_desktop_config.json`, with full paths (Claude Desktop
   doesn't see the PATH of a shell).
 
-`nodusctl mcp check` checks all nodes over SSH. `bash mcp/install-local.sh` does the same as `nodusctl mcp setup`.
+`nodusctl mcp check` checks all nodes over SSH. In a checkout of the repository, `bash mcp/install-local.sh` does the same as `nodusctl mcp setup`.
 
 **B native** (default): systemd service `nodectl-mcp` under its own user, Python venv in `/opt/nodectl-mcp`, listens
 on the docker0 address; Traefik forwards the domain through a proxy app.
@@ -46,7 +46,7 @@ network.
 
 ## Installation B (root step, only with the user's OK)
 1. DNS: `mcp.<domain>` → server.
-2. Files onto the server (the nodusctl repository, folders `mcp/` and `skills/`), then
+2. Files onto the server (the nodusctl repository, folders `mcp/` and `skills/`; the npm package has no installer), then
    `bash mcp/install-mcp.sh --domain mcp.<domain> [--docker] [--scope operate]`.
 3. The user reads the connector URL themselves: `cat /etc/nodectl-mcp/connector-url` (contains the token – secret).
    In Claude: Settings → Connectors → Add custom connector → URL.
