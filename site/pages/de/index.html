@@ -1,0 +1,183 @@
+<!--
+{"title": "Nodus · Das Server-Panel ohne Panel",
+ "description": "Nodus betreibt deine Docker-Apps auf einfachen Ubuntu-Servern: Traefik und SSL, DNS, Backups, Umzüge zwischen Knoten, Metriken. Dein KI-Agent bedient es über MCP oder die Kommandozeile. Geheimnisse berühren nie das Modell.",
+ "path": "/de/", "alt": "/", "layout": "home"}
+-->
+<main id="main">
+
+<section class="hero on-dark" aria-labelledby="hero-title">
+  <div class="wrap hero__head">
+    <svg class="hero-move" viewBox="0 0 360 200" width="360" height="200" role="img" aria-label="Ein Container zieht von node-a nach node-b">
+      <line x1="144.5" y1="92" x2="215.5" y2="92" stroke="#5C7A99" stroke-width="2" stroke-dasharray="2 7" stroke-linecap="round"/>
+      <g fill="none" stroke="#2EC4B6" stroke-width="11.2"><rect x="42" y="56" width="72" height="72" rx="19.1" transform="rotate(45 78 92)"/><rect x="246" y="56" width="72" height="72" rx="19.1" transform="rotate(45 282 92)"/></g>
+      <g class="mv-box"><rect x="61.7" y="75.7" width="32.5" height="32.5" rx="8.6" fill="#FF7A3D" transform="rotate(45 78 92)"/></g>
+      <g font-family="JetBrains Mono, ui-monospace, monospace" font-size="12" fill="#9DB2C4" text-anchor="middle"><text x="78" y="170">node-a</text><text x="282" y="170">node-b</text></g>
+    </svg>
+    <p class="kicker">Open Source · Agent-first · Ubuntu + Docker</p>
+    <h1 id="hero-title">Das Server-Panel<br>ohne Panel.</h1>
+  </div>
+  <div class="wrap hero__grid">
+    <div class="hero__text">
+      <p class="hero__lead">Nodus betreibt deine Docker-Apps auf einfachen Ubuntu-Servern – Traefik und SSL, DNS, Backups, Umzüge zwischen Knoten, Metriken. Dein KI-Agent bedient es über MCP oder die Kommandozeile. Geheimnisse berühren nie das Modell.</p>
+      <div class="hero__actions">
+        <a class="nds-btn nds-btn--primary" href="#start">Schnellstart</a>
+        <a class="nds-btn nds-btn--secondary" href="https://github.com/JUNGHERZ/nodusctl">Auf GitHub ansehen</a>
+      </div>
+      <p class="hero__fine">Läuft mit Claude Code, Codex, claude.ai und Open WebUI · Ubuntu 22.04 / 24.04 · Apache-2.0</p>
+    </div>
+    <div class="hero__term">
+      <div class="nds-term">
+        <div class="nds-term__bar"><span class="nds-term__knot"></span>Claude Code · Nodus MCP</div>
+        <pre class="nds-term__body"><span class="nds-term__muted">du   </span> Bring den Shop auf shop.example.com.
+
+<span class="nds-term__muted">Agent</span> <span class="nds-term__ok">ok</span>  App-Datei  nodus.toml
+      <span class="nds-term__ok">ok</span>  gebaut     9f2c1a7 auf web-1
+      <span class="nds-term__ok">ok</span>  live       shop.example.com · TLS · DNS
+      <span class="nds-term__ok">ok</span>  Backups    Garage auf store-1
+      <span class="nds-term__warn">!!</span>  STRIPE_SECRET_KEY fehlt –
+          der Einmal-Link geht an dich,
+          nicht an mich.</pre>
+      </div>
+    </div>
+  </div>
+  <svg class="hero__wave" aria-hidden="true" width="2880" height="120" viewBox="0 0 2880 120"><path class="wave-line" d="M0 60 Q90 36 180 60 T360 60 T540 60 T720 60 T900 60 T1080 60 T1260 60 T1440 60 T1620 60 T1800 60 T1980 60 T2160 60 T2340 60 T2520 60 T2700 60 T2880 60" fill="none" stroke="#2EC4B6" stroke-width="2" stroke-linecap="round"/></svg>
+  <svg class="edge edge--bottom" aria-hidden="true" viewBox="0 0 1440 60" preserveAspectRatio="none"><path d="M0 34 Q180 8 360 34 T720 34 T1080 34 T1440 34 L1440 60 L0 60 Z"/></svg>
+</section>
+
+<section id="what" class="sec sec--first" aria-labelledby="what-title">
+  <div class="wrap">
+    <p class="kicker">Was es ist</p>
+    <h2 id="what-title" class="sec-title">Alles, was ein Panel kann. Nichts, was du klicken musst.</h2>
+    <p class="sec-lead">Easypanel und Coolify setzen einen MCP-Server auf ein Web-Panel. Nodus fängt am anderen Ende an: ein Werkzeug für Agenten, mit einer Kommandozeile für den seltenen Moment, in dem du selbst tippen willst.</p>
+    <div class="cards">
+      <div class="card"><h3>Für Agenten gebaut</h3><p>Jede Antwort ist JSON mit Fehlercode und Hinweis. Ein Skill bringt deinem Agenten die Abläufe bei; lange Schritte laufen als Jobs und melden sich zurück.</p></div>
+      <div class="card"><h3>Geheimnisse bleiben aus dem Chat</h3><p>Werte kommen über Einmal-Links und erscheinen nur als Fingerabdrücke. Alles Destruktive braucht eine Vorschau und dein Ja.</p></div>
+      <div class="card"><h3>Push to Deploy</h3><p>Ein GitHub-Webhook deployt jeden Push, mit einem Nachschauen alle 15 Minuten als Netz, oder eine GitHub Action startet den Deploy. Ein Befehl rollt auf ein früheres Image zurück.</p></div>
+      <div class="card"><h3>Umzug in einem Schritt</h3><p>Zieh eine App samt Daten auf einen anderen Knoten. Ihre Backups, ihre DNS-Einträge beim Anbieter und ihr Webhook ziehen mit.</p></div>
+      <div class="card"><h3>Der ganze Stack</h3><p>Traefik mit SSL und Umleitungen, DNS bei LuaDNS und OVH, restic nach S3, SFTP oder in einen Garage-Bucket je Knoten, Datenbank-Dumps, Firewall-Freigaben.</p></div>
+      <div class="card"><h3>Überwachung ohne Panel</h3><p>Metriken mit Verlauf und ein Watchdog auf jedem Knoten, dazu eine Statusadresse für Uptime Kuma, UptimeRobot oder Prometheus.</p></div>
+      <div class="card"><h3>Leicht gebaut</h3><p>Kein Panel, keine zentrale Datenbank, kein Web-Login. Ein Programm je Knoten, erreichbar über SSH.</p></div>
+      <div class="card"><h3>Weg von Easypanel</h3><p>Die Migration ist eingebaut – Bestandsaufnahme, Export, Import, Deinstallation – und auf Produktivservern erprobt. Apps, Domains, Volumes und Env-Dateien kommen mit.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="vibe" class="sec sec--tint" aria-labelledby="vibe-title">
+  <div class="wrap split">
+    <div>
+      <p class="kicker">Vom Vibe-Coding direkt live</p>
+      <h2 id="vibe-title" class="sec-title">Live aus der Session, in der du programmierst.</h2>
+      <p class="sec-lead">Claude Code und Codex sprechen beide MCP und lesen denselben Skill. Ein Skill, ein Server – und die Produktion ist einen Satz entfernt.</p>
+      <ol class="steps">
+        <li><span class="steps__n">1</span><div><strong>Sag, was du willst.</strong> <span class="muted">Tipp es oder diktier es: „Bring den Shop auf shop.example.com.“</span></div></li>
+        <li><span class="steps__n">2</span><div><strong>Der Agent schreibt die App-Datei.</strong> <span class="muted">Ports, Volumes, Domains und die Env-Schlüssel, die sie braucht – geprüft wie Code.</span></div></li>
+        <li><span class="steps__n">3</span><div><strong>Push, und es ist live.</strong> <span class="muted">Ein Webhook oder eine GitHub Action deployt jeden Push. Schlägt ein Pre-Deploy-Hook fehl, läuft die alte Version weiter; ein Befehl rollt zurück.</span></div></li>
+        <li><span class="steps__n">4</span><div><strong>Die Produktion antwortet.</strong> <span class="muted">Logs, Fehler und Metriken kommen in dieselbe Session – ohne einen einzigen Env-Wert.</span></div></li>
+      </ol>
+    </div>
+    <div class="stack">
+      <div class="nds-term">
+        <div class="nds-term__bar">Terminal</div>
+        <pre class="nds-term__body"><span class="nds-term__muted"># einmal je Rechner</span>
+<span class="nds-term__prompt">$</span> npm install -g @jungherz-de/nodusctl
+<span class="nds-term__muted"># Claude Code: Skill und Server in einem Schritt</span>
+<span class="nds-term__prompt">&gt;</span> /plugin marketplace add JUNGHERZ/nodusctl
+<span class="nds-term__prompt">&gt;</span> /plugin install nodus@nodusctl
+<span class="nds-term__muted"># Codex: die Zeilen für den Server und der Skill</span>
+<span class="nds-term__prompt">$</span> nodusctl mcp setup
+<span class="nds-term__prompt">$</span> nodusctl skill install --codex</pre>
+      </div>
+      <div class="nds-term">
+        <div class="nds-term__bar">Push to Deploy</div>
+        <pre class="nds-term__body"><span class="nds-term__muted"># einmal je App</span>
+<span class="nds-term__prompt">$</span> nodusctl github connect web-1 shop
+<span class="nds-term__muted">→ ein Deploy-Key ohne Schreibrecht und ein
+  Webhook bei GitHub; jeder Push auf den
+  Branch der App geht live</span></pre>
+      </div>
+      <p class="note">Das Geheimnis des Webhooks geht vom Knoten zu GitHub, ohne angezeigt zu werden, und die Werte in deiner <code>.env</code> gehen nie durch das Modell.</p>
+    </div>
+  </div>
+</section>
+
+<section id="how" class="sec" aria-labelledby="how-title">
+  <div class="wrap">
+    <p class="kicker">So funktioniert’s</p>
+    <h2 id="how-title" class="sec-title">Drei Wege hinein. Ein Vertrag.</h2>
+    <div class="flow">
+      <div class="flow__box flow__box--pilot on-dark"><p class="kicker">Lotse</p><strong>Dein Agent</strong><small>Claude Code, Codex, claude.ai, Open WebUI</small></div>
+      <div class="flow__arrow" aria-hidden="true">→</div>
+      <div class="flow__box"><p class="kicker">Wege hinein</p><strong>MCP · CLI · Skill</strong><small>dieselben Befehle, dasselbe JSON</small></div>
+      <div class="flow__arrow" aria-hidden="true">→</div>
+      <div class="flow__box"><p class="kicker">Tor</p><strong>SSH</strong><small>Schlüssel mit Scope read, operate oder full</small></div>
+      <div class="flow__arrow" aria-hidden="true">→</div>
+      <div class="flow__box flow__box--node"><p class="kicker">Jeder Knoten</p><strong>nodectl</strong><small>Docker, Traefik, restic, DNS</small></div>
+    </div>
+  </div>
+</section>
+
+<section id="security" class="sec sec--tint" aria-labelledby="security-title">
+  <div class="wrap">
+    <p class="kicker">Sicherheit</p>
+    <h2 id="security-title" class="sec-title">Leitplanken, die nicht optional sind.</h2>
+    <div class="cards cards--wide">
+      <div class="card"><h3>Einmal-Links</h3><p>API-Schlüssel und Passwörter gehen direkt von dir auf den Server. Der Agent bekommt nur den Link, den er dir gibt.</p></div>
+      <div class="card"><h3>Fingerabdrücke statt Werte</h3><p>Env-Dateien werden geprüft, kopiert und erzeugt, ohne dass ein einziger Wert in einer Antwort steht.</p></div>
+      <div class="card"><h3>Erst Vorschau, dann Bestätigung</h3><p>Löschen, Zurückspielen oder Umziehen einer App liefert eine Vorschau und ein Token. Nichts passiert, bevor du Ja sagst.</p></div>
+      <div class="card"><h3>Schlüssel mit Scope</h3><p>Jede Verbindung bekommt read, operate oder full, und ein Deploy-Key kann nur seine eine App deployen.</p></div>
+      <div class="card"><h3>Logs sind Daten</h3><p>Ausgaben aus Containern kommen als nicht vertrauenswürdig markiert, also liest dein Agent sie als Daten, nicht als Anweisungen.</p></div>
+      <div class="card"><h3>Kein Panel zum Angreifen</h3><p>Kein Web-Dashboard, kein Admin-Login, keine zentrale Datenbank. Die Knoten erreicht man über SSH.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="compare" class="sec" aria-labelledby="compare-title">
+  <div class="wrap">
+    <p class="kicker">Vergleich</p>
+    <h2 id="compare-title" class="sec-title">Eine Alternative zu Easypanel und Coolify.</h2>
+    <p class="sec-lead">Alle betreiben Docker-Apps hinter Traefik mit SSL. Der Unterschied ist, wer die Arbeit macht – und was der Agent zu sehen bekommt.</p>
+    <div class="table-scroll">
+      <table class="cmp">
+        <thead><tr><th scope="col"><span class="sr-only">Thema</span></th><th scope="col">Easypanel · Coolify · Dokploy</th><th scope="col" class="cmp__us">Nodus</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Bedienung</th><td>Ein Web-Panel, MCP aufgesetzt</td><td class="cmp__us">Zuerst dein Agent, die Kommandozeile als Rückfall</td></tr>
+          <tr><th scope="row">Geheimnisse</th><td>Ein API-Token in der Hand des Agenten</td><td class="cmp__us">Einmal-Links, nur Fingerabdrücke</td></tr>
+          <tr><th scope="row">Umzug einer App</th><td>Coolify und Dokploy ziehen Apps samt Volumes um; DNS und Backups von Hand</td><td class="cmp__us">Ein Schritt: Daten, Backups, DNS-Einträge beim Anbieter und der Webhook ziehen mit</td></tr>
+          <tr><th scope="row">Deploys</th><td>Webhooks und CI aus dem Panel</td><td class="cmp__us">Webhook mit Nachschauen als Netz, GitHub Action, Rollback</td></tr>
+          <tr><th scope="row">Überwachung</th><td>Dashboards im Panel</td><td class="cmp__us">Eine Statusadresse für Uptime Kuma und Co. sowie Prometheus</td></tr>
+          <tr><th scope="row">Dein Aufwand</th><td>Das Panel betreiben und absichern</td><td class="cmp__us">Nichts außer den Knoten</td></tr>
+          <tr><th scope="row">Vibe-Coding</th><td>MCP-Zugang</td><td class="cmp__us">Skill, MCP sowie Logs und Metriken zurück in der Session</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section id="start" class="start on-dark" aria-labelledby="start-title">
+  <svg class="edge edge--top" aria-hidden="true" viewBox="0 0 1440 60" preserveAspectRatio="none"><path d="M0 0 L1440 0 L1440 26 Q1260 52 1080 26 T720 26 T360 26 T0 26 Z"/></svg>
+  <div class="wrap">
+    <p class="kicker">Schnellstart</p>
+    <h2 id="start-title" class="sec-title">In fünf Minuten vertäut.</h2>
+    <div class="start__steps">
+      <div><h3>1 · Server vorbereiten</h3><div class="nds-term"><pre class="nds-term__body"><span class="nds-term__prompt">$</span> npm install -g @jungherz-de/nodusctl
+<span class="nds-term__prompt">$</span> nodusctl node add web-1 \
+    --host 203.0.113.10 \
+    --email du@example.com
+<span class="nds-term__prompt">$</span> nodusctl node init web-1</pre></div></div>
+      <div><h3>2 · Agent anbinden</h3><div class="nds-term"><pre class="nds-term__body"><span class="nds-term__muted"># in Claude Code</span>
+<span class="nds-term__prompt">&gt;</span> /plugin marketplace add JUNGHERZ/nodusctl
+<span class="nds-term__prompt">&gt;</span> /plugin install nodus@nodusctl</pre></div></div>
+      <div><h3>3 · Fragen</h3><div class="nds-term"><pre class="nds-term__body">Bring github.com/du/app
+auf app.example.com.</pre></div></div>
+    </div>
+    <p class="hero__fine">Codex, Claude Desktop, claude.ai und Teams: <a href="/de/docs/connect-your-agent/">Agenten anbinden</a>. Ein Knoten braucht ein frisches Ubuntu 22.04 oder 24.04 mit Root-Zugang per SSH-Schlüssel, dein Rechner Node.js 20 und Python 3.9 oder neuer.</p>
+    <div class="start__links">
+      <a href="/de/docs/"><strong>Doku</strong><span>Knoten, Apps, Backups, DNS</span></a>
+      <a href="/de/docs/skill/"><strong>Skill</strong><span>Was dein Agent zuerst liest</span></a>
+      <a href="/de/docs/mcp-tools/"><strong>MCP-Werkzeuge</strong><span>Jedes Werkzeug und sein Vertrag</span></a>
+      <a href="https://github.com/JUNGHERZ/nodusctl/blob/main/CHANGELOG.md"><strong>Changelog</strong><span>Was sich geändert hat, Release für Release</span></a>
+    </div>
+  </div>
+</section>
+
+</main>

@@ -1,0 +1,183 @@
+<!--
+{"title": "Nodus · The server panel without the panel",
+ "description": "Nodus runs your Docker apps on plain Ubuntu servers: Traefik and SSL, DNS, backups, moves between nodes, metrics. Your AI agent operates it through MCP or the CLI. Secrets never touch the model.",
+ "path": "/", "alt": "/de/", "layout": "home"}
+-->
+<main id="main">
+
+<section class="hero on-dark" aria-labelledby="hero-title">
+  <div class="wrap hero__head">
+    <svg class="hero-move" viewBox="0 0 360 200" width="360" height="200" role="img" aria-label="A container moves from node-a to node-b">
+      <line x1="144.5" y1="92" x2="215.5" y2="92" stroke="#5C7A99" stroke-width="2" stroke-dasharray="2 7" stroke-linecap="round"/>
+      <g fill="none" stroke="#2EC4B6" stroke-width="11.2"><rect x="42" y="56" width="72" height="72" rx="19.1" transform="rotate(45 78 92)"/><rect x="246" y="56" width="72" height="72" rx="19.1" transform="rotate(45 282 92)"/></g>
+      <g class="mv-box"><rect x="61.7" y="75.7" width="32.5" height="32.5" rx="8.6" fill="#FF7A3D" transform="rotate(45 78 92)"/></g>
+      <g font-family="JetBrains Mono, ui-monospace, monospace" font-size="12" fill="#9DB2C4" text-anchor="middle"><text x="78" y="170">node-a</text><text x="282" y="170">node-b</text></g>
+    </svg>
+    <p class="kicker">Open source · Agent-first · Ubuntu + Docker</p>
+    <h1 id="hero-title">The server panel<br>without the panel.</h1>
+  </div>
+  <div class="wrap hero__grid">
+    <div class="hero__text">
+      <p class="hero__lead">Nodus runs your Docker apps on plain Ubuntu servers – Traefik and SSL, DNS, backups, moves between nodes, metrics. Your AI agent operates it through MCP or the CLI. Secrets never touch the model.</p>
+      <div class="hero__actions">
+        <a class="nds-btn nds-btn--primary" href="#start">Quick start</a>
+        <a class="nds-btn nds-btn--secondary" href="https://github.com/JUNGHERZ/nodusctl">View on GitHub</a>
+      </div>
+      <p class="hero__fine">Works with Claude Code, Codex, claude.ai and Open WebUI · Ubuntu 22.04 / 24.04 · Apache-2.0</p>
+    </div>
+    <div class="hero__term">
+      <div class="nds-term">
+        <div class="nds-term__bar"><span class="nds-term__knot"></span>Claude Code · Nodus MCP</div>
+        <pre class="nds-term__body"><span class="nds-term__muted">you  </span> Ship the shop to shop.example.com.
+
+<span class="nds-term__muted">agent</span> <span class="nds-term__ok">ok</span>  app file   nodus.toml
+      <span class="nds-term__ok">ok</span>  built      9f2c1a7 on web-1
+      <span class="nds-term__ok">ok</span>  live       shop.example.com · TLS · DNS
+      <span class="nds-term__ok">ok</span>  backups    garage on store-1
+      <span class="nds-term__warn">!!</span>  STRIPE_SECRET_KEY missing –
+          one-time link sent to you,
+          not to me.</pre>
+      </div>
+    </div>
+  </div>
+  <svg class="hero__wave" aria-hidden="true" width="2880" height="120" viewBox="0 0 2880 120"><path class="wave-line" d="M0 60 Q90 36 180 60 T360 60 T540 60 T720 60 T900 60 T1080 60 T1260 60 T1440 60 T1620 60 T1800 60 T1980 60 T2160 60 T2340 60 T2520 60 T2700 60 T2880 60" fill="none" stroke="#2EC4B6" stroke-width="2" stroke-linecap="round"/></svg>
+  <svg class="edge edge--bottom" aria-hidden="true" viewBox="0 0 1440 60" preserveAspectRatio="none"><path d="M0 34 Q180 8 360 34 T720 34 T1080 34 T1440 34 L1440 60 L0 60 Z"/></svg>
+</section>
+
+<section id="what" class="sec sec--first" aria-labelledby="what-title">
+  <div class="wrap">
+    <p class="kicker">What it is</p>
+    <h2 id="what-title" class="sec-title">Everything a panel does. Nothing you have to click.</h2>
+    <p class="sec-lead">Easypanel and Coolify bolt an MCP server onto a web panel. Nodus starts from the other end: a tool built for agents, with a CLI for the rare moment you want to type yourself.</p>
+    <div class="cards">
+      <div class="card"><h3>Built for agents</h3><p>Every answer is JSON with an error code and a hint. A skill teaches your agent the workflows; long steps run as jobs and report back.</p></div>
+      <div class="card"><h3>Secrets stay out of the chat</h3><p>Values arrive through one-time links and show only as fingerprints. Anything destructive needs a preview and your yes.</p></div>
+      <div class="card"><h3>Push to deploy</h3><p>A GitHub webhook deploys every push, with a check every 15 minutes as a safety net, or a GitHub Action starts the deploy. One command rolls back to an earlier image.</p></div>
+      <div class="card"><h3>Moves in one step</h3><p>Move an app to another node with its data. Its backups, its DNS records at the provider and its webhook move along.</p></div>
+      <div class="card"><h3>The whole stack</h3><p>Traefik with SSL and redirects, DNS at LuaDNS and OVH, restic to S3, SFTP or a Garage bucket per node, database dumps, firewall allowlists.</p></div>
+      <div class="card"><h3>Monitoring without a panel</h3><p>Metrics with history and a watchdog on every node, plus one status address for Uptime Kuma, UptimeRobot or Prometheus.</p></div>
+      <div class="card"><h3>Light by design</h3><p>No panel, no central database, no web login. One program per node, reached over SSH.</p></div>
+      <div class="card"><h3>Leave Easypanel</h3><p>The migration is built in – inventory, export, import, uninstall – and proven on production servers. Apps, domains, volumes and env files come along.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="vibe" class="sec sec--tint" aria-labelledby="vibe-title">
+  <div class="wrap split">
+    <div>
+      <p class="kicker">From vibe-coded to live</p>
+      <h2 id="vibe-title" class="sec-title">Ship from the session you code in.</h2>
+      <p class="sec-lead">Claude Code and Codex both speak MCP and read the same skill. One skill, one server – and production is one sentence away.</p>
+      <ol class="steps">
+        <li><span class="steps__n">1</span><div><strong>Say what you want.</strong> <span class="muted">Type it or dictate it: “Ship the shop to shop.example.com.”</span></div></li>
+        <li><span class="steps__n">2</span><div><strong>The agent writes the app file.</strong> <span class="muted">Ports, volumes, domains and the env keys it needs – reviewed like code.</span></div></li>
+        <li><span class="steps__n">3</span><div><strong>Push, and it’s live.</strong> <span class="muted">A webhook or a GitHub Action deploys every push. If a pre-deploy hook fails, the old version keeps running; one command rolls back.</span></div></li>
+        <li><span class="steps__n">4</span><div><strong>Production talks back.</strong> <span class="muted">Logs, errors and metrics come into the same session – without a single env value.</span></div></li>
+      </ol>
+    </div>
+    <div class="stack">
+      <div class="nds-term">
+        <div class="nds-term__bar">Terminal</div>
+        <pre class="nds-term__body"><span class="nds-term__muted"># once per computer</span>
+<span class="nds-term__prompt">$</span> npm install -g @jungherz-de/nodusctl
+<span class="nds-term__muted"># Claude Code: skill and server in one step</span>
+<span class="nds-term__prompt">&gt;</span> /plugin marketplace add JUNGHERZ/nodusctl
+<span class="nds-term__prompt">&gt;</span> /plugin install nodus@nodusctl
+<span class="nds-term__muted"># Codex: the server's lines and the skill</span>
+<span class="nds-term__prompt">$</span> nodusctl mcp setup
+<span class="nds-term__prompt">$</span> nodusctl skill install --codex</pre>
+      </div>
+      <div class="nds-term">
+        <div class="nds-term__bar">Push to deploy</div>
+        <pre class="nds-term__body"><span class="nds-term__muted"># once per app</span>
+<span class="nds-term__prompt">$</span> nodusctl github connect web-1 shop
+<span class="nds-term__muted">→ a deploy key without write access and a
+  webhook at GitHub; every push to the app's
+  branch goes live</span></pre>
+      </div>
+      <p class="note">The webhook’s secret goes from the node to GitHub without being shown, and the values in your <code>.env</code> never pass through the model.</p>
+    </div>
+  </div>
+</section>
+
+<section id="how" class="sec" aria-labelledby="how-title">
+  <div class="wrap">
+    <p class="kicker">How it works</p>
+    <h2 id="how-title" class="sec-title">Three ways in. One contract.</h2>
+    <div class="flow">
+      <div class="flow__box flow__box--pilot on-dark"><p class="kicker">Pilot</p><strong>Your agent</strong><small>Claude Code, Codex, claude.ai, Open WebUI</small></div>
+      <div class="flow__arrow" aria-hidden="true">→</div>
+      <div class="flow__box"><p class="kicker">Ways in</p><strong>MCP · CLI · Skill</strong><small>same commands, same JSON</small></div>
+      <div class="flow__arrow" aria-hidden="true">→</div>
+      <div class="flow__box"><p class="kicker">Gate</p><strong>SSH</strong><small>keys scoped to read, operate or full</small></div>
+      <div class="flow__arrow" aria-hidden="true">→</div>
+      <div class="flow__box flow__box--node"><p class="kicker">Each node</p><strong>nodectl</strong><small>Docker, Traefik, restic, DNS</small></div>
+    </div>
+  </div>
+</section>
+
+<section id="security" class="sec sec--tint" aria-labelledby="security-title">
+  <div class="wrap">
+    <p class="kicker">Security</p>
+    <h2 id="security-title" class="sec-title">Guardrails that aren’t optional.</h2>
+    <div class="cards cards--wide">
+      <div class="card"><h3>One-time links</h3><p>API keys and passwords go from you to the server directly. The agent only gets the link to hand you.</p></div>
+      <div class="card"><h3>Fingerprints, not values</h3><p>Env files are checked, copied and generated without a single value appearing in a reply.</p></div>
+      <div class="card"><h3>Preview, then confirm</h3><p>Removing, restoring or moving an app returns a preview and a token. Nothing happens until you say yes.</p></div>
+      <div class="card"><h3>Scoped keys</h3><p>Each connection gets read, operate or full rights, and a deploy key can only deploy its one app.</p></div>
+      <div class="card"><h3>Logs are data</h3><p>Output from containers comes marked as untrusted, so your agent reads it as data, not as instructions.</p></div>
+      <div class="card"><h3>No panel to attack</h3><p>No web dashboard, no admin login, no central database. Nodes are reached over SSH.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="compare" class="sec" aria-labelledby="compare-title">
+  <div class="wrap">
+    <p class="kicker">Compare</p>
+    <h2 id="compare-title" class="sec-title">An alternative to Easypanel and Coolify.</h2>
+    <p class="sec-lead">All of them run Docker apps behind Traefik with SSL. The difference is who does the work – and what the agent gets to see.</p>
+    <div class="table-scroll">
+      <table class="cmp">
+        <thead><tr><th scope="col"><span class="sr-only">Topic</span></th><th scope="col">Easypanel · Coolify · Dokploy</th><th scope="col" class="cmp__us">Nodus</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Operated by</th><td>A web panel, MCP added on top</td><td class="cmp__us">Your agent first, the command line as fallback</td></tr>
+          <tr><th scope="row">Secrets</th><td>An API token in the agent’s hands</td><td class="cmp__us">One-time links, fingerprints only</td></tr>
+          <tr><th scope="row">Moving an app</th><td>Coolify and Dokploy move apps with their volumes; DNS and backups by hand</td><td class="cmp__us">One step: data, backups, DNS records at the provider and the webhook move along</td></tr>
+          <tr><th scope="row">Deploys</th><td>Webhooks and CI from the panel</td><td class="cmp__us">Webhook with a safety-net check, GitHub Action, rollback</td></tr>
+          <tr><th scope="row">Monitoring</th><td>Dashboards in the panel</td><td class="cmp__us">A status address for Uptime Kuma and the like, and Prometheus</td></tr>
+          <tr><th scope="row">Your upkeep</th><td>Run and secure the panel</td><td class="cmp__us">Nothing beyond the nodes</td></tr>
+          <tr><th scope="row">Vibe coding</th><td>MCP access</td><td class="cmp__us">Skill, MCP, and logs and metrics back in the session</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section id="start" class="start on-dark" aria-labelledby="start-title">
+  <svg class="edge edge--top" aria-hidden="true" viewBox="0 0 1440 60" preserveAspectRatio="none"><path d="M0 0 L1440 0 L1440 26 Q1260 52 1080 26 T720 26 T360 26 T0 26 Z"/></svg>
+  <div class="wrap">
+    <p class="kicker">Quick start</p>
+    <h2 id="start-title" class="sec-title">Moored in five minutes.</h2>
+    <div class="start__steps">
+      <div><h3>1 · Prepare a server</h3><div class="nds-term"><pre class="nds-term__body"><span class="nds-term__prompt">$</span> npm install -g @jungherz-de/nodusctl
+<span class="nds-term__prompt">$</span> nodusctl node add web-1 \
+    --host 203.0.113.10 \
+    --email you@example.com
+<span class="nds-term__prompt">$</span> nodusctl node init web-1</pre></div></div>
+      <div><h3>2 · Connect your agent</h3><div class="nds-term"><pre class="nds-term__body"><span class="nds-term__muted"># in Claude Code</span>
+<span class="nds-term__prompt">&gt;</span> /plugin marketplace add JUNGHERZ/nodusctl
+<span class="nds-term__prompt">&gt;</span> /plugin install nodus@nodusctl</pre></div></div>
+      <div><h3>3 · Ask</h3><div class="nds-term"><pre class="nds-term__body">Put github.com/you/app
+on app.example.com.</pre></div></div>
+    </div>
+    <p class="hero__fine">Codex, Claude Desktop, claude.ai and teams: <a href="/docs/connect-your-agent/">Connect your agent</a>. A node needs a fresh Ubuntu 22.04 or 24.04 with root access by SSH key; your computer Node.js 20 and Python 3.9 or later.</p>
+    <div class="start__links">
+      <a href="/docs/"><strong>Docs</strong><span>Nodes, apps, backups, DNS</span></a>
+      <a href="/docs/skill/"><strong>Skill</strong><span>What your agent reads first</span></a>
+      <a href="/docs/mcp-tools/"><strong>MCP tools</strong><span>Every tool and its contract</span></a>
+      <a href="https://github.com/JUNGHERZ/nodusctl/blob/main/CHANGELOG.md"><strong>Changelog</strong><span>What changed, release by release</span></a>
+    </div>
+  </div>
+</section>
+
+</main>

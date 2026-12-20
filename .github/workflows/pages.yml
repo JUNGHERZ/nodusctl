@@ -1,0 +1,71 @@
+# Nodus – Website
+#
+# Builds nodusctl.dev with scripts/build-site.py (the pages in site/, the docs in docs/en and docs/de, the brand) and
+# publishes it with GitHub Pages. release.yml calls this workflow with the release tag once the image and the npm
+# package are out, so the site always describes a released version; by hand, it builds any tag or branch. While the
+# repository is private, it only builds: the deploy job waits until the repository is public.
+#
+# Once, before the first deploy:
+# - Settings → Pages → Build and deployment → Source: GitHub Actions. Custom domain nodusctl.dev (site/static/CNAME
+#   names it too), then Enforce HTTPS once the certificate is there.
+# - Settings → Environments → github-pages → Deployment branches and tags: add the tag rule v*, so that releases may
+#   deploy; main is allowed already.
+# - DNS: nodusctl.dev points to GitHub Pages, nodusctl.com redirects to nodusctl.dev.
+
+name: Website
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: The tag or branch to build
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: The tag or branch to build, e.g. v1.0.0 or main
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0 # the dates in sitemap.xml come from the history
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Build the site
+        run: python scripts/build-site.py --out _site
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    name: Publish
+    needs: build
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

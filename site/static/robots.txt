@@ -1,0 +1,8 @@
+# nodusctl.dev: every page may be read and indexed, by search engines and by AI crawlers alike.
+# The docs are also there as Markdown (each page's address plus .md, the introduction as /docs/introduction.md),
+# listed in /llms.txt.
+
+User-agent: *
+Allow: /
+
+Sitemap: https://nodusctl.dev/sitemap.xml

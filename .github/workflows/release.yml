@@ -1,7 +1,8 @@
 # Nodus – Release
 #
-# Publishes a release that a person has published on GitHub: the MCP server's image on GHCR and nodusctl on npm. It
-# runs only when a release is published, or by hand for an existing release tag, never on a push.
+# Publishes a release that a person has published on GitHub: the MCP server's image on GHCR and nodusctl on npm, and
+# then, for a release that becomes the latest, the website nodusctl.dev (pages.yml). It runs only when a release is
+# published, or by hand for an existing release tag, never on a push.
 #
 #   ghcr.io/<owner>/nodusctl-mcp the Nodus MCP server (mcp/Dockerfile with nodectl_mcp.py and skills/nodus/) as a container
 #                                of its own; install-mcp.sh on a node keeps building it there
@@ -253,6 +254,19 @@ jobs:
             "${SOURCES[@]}"
           docker buildx imagetools inspect "$REPO:$VERSION"
           printf '%s\n' "${TAGS[@]}" | grep -v -- '^--tag$' | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY"
+
+  # The website follows a release that becomes the latest; a pre-release leaves it as it is
+  pages:
+    name: Website
+    needs: [prepare, manifest, npm-publish]
+    if: ${{ !cancelled() && needs.prepare.outputs.latest == 'true' && needs.manifest.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.npm-publish.result) }}
+    uses: ./.github/workflows/pages.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    with:
+      ref: refs/tags/${{ needs.prepare.outputs.tag }}
 
   # Built without an OIDC token, from the tag, with nothing installed but Python and Node.js
   npm:
