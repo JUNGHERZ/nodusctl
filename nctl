@@ -5,29 +5,29 @@
   nctl node ls
   nctl node rm <name>
   nctl node init <name> [--root-user root] [--email <acme-mail>] [--existing-host | --no-firewall --no-ssh-hardening --no-auto-updates]
-                       [--prepare | --during-migration]   (Schnellweg bei Easypanel: vorbereiten bzw. init bei pausiertem Easypanel)
+                       [--prepare | --during-migration]   (fast path for Easypanel: prepare, or init while Easypanel is paused)
                        [--allow-port N] [--ssh-banner | --no-ssh-banner]
-  nctl node update <name> [--ssh-banner | --no-ssh-banner]                   nodectl, Leitfaden und Agenten-Hinweise aktualisieren (root)
-  nctl node migrate <name> inventory|export|resume|uninstall|import [flags]   Easypanel → nodectl (als root)
-  nctl node job <name> <job-id> [--wait 150]                                 Stand eines --async-Root-Schritts (init/migrate)
+  nctl node update <name> [--ssh-banner | --no-ssh-banner]                   update nodectl, the guide and agent hints (root)
+  nctl node migrate <name> inventory|export|resume|uninstall|import [flags]   Easypanel → nodectl (as root)
+  nctl node job <name> <job-id> [--wait 150]                                 status of an --async root step (init/migrate)
   nctl github connect <name> <app> [--repo owner/name] [--poll-only] [--poll N]
-                                                                             Auto-Deploy per Webhook mit lokalem gh einrichten
-                                                                             (Lese-Schlüssel + Webhook; Secret geht per Pipe zu GitHub)
-  nctl github-key <name> <app> [--repo owner/name] [--branch main]           Auto-Deploy per GitHub Action (Alternative)
-  nctl env copy <knoten>/<app>/<KEY> <knoten>/<app>[/<NEUER_KEY>] [--template '…{url}…'] [--force]
-                                                                             Wert zwischen Knoten kopieren, ohne ihn anzuzeigen
-  nctl app move <app> --from <knoten> --to <knoten> [--force] [--keep-source-running] [--no-presync] [--no-dns] [--dns-wait 300] [--handoff 30]
-                                                                             App samt Daten umziehen (Stream über diesen Rechner)
-  nctl <name> backup ls <app>                                               Snapshots – auch die älteren auf Knoten, wo die App vorher lief
-  nctl <name> backup restore <app> --from-node <alt> [--snapshot <id>] [--only a,b] --confirm <app>
-                                                                             ältere Sicherung vom vorherigen Knoten hier einspielen
-  nctl garage-connect <knoten> --garage <garage-knoten> [--app garage] [--bucket name] [--force] [--allow-self]
-                                                                             Backup-Ziel = Garage-S3 (eigener Bucket + Schlüssel je Knoten,
-                                                                             Schlüssel gehen per Pipe, Passwort per Einmal-Link)
-  nctl dns-node <name> | --off                                              Knoten mit dem DNS-Zugang (LuaDNS/OVH): app move stellt
-                                                                             dort die A/AAAA-Einträge um (Einrichten: nctl <name> dns provider add …)
-  nctl dns-ensure <knoten> <domain,...> [--dry-run]                         neue (Sub-)Domains auf diesen Knoten zeigen lassen
-                                                                             (legt fehlende A/AAAA beim DNS-Anbieter an)
+                                                                             set up auto-deploy via webhook with the local gh
+                                                                             (read key + webhook; the secret is piped to GitHub)
+  nctl github-key <name> <app> [--repo owner/name] [--branch main]           auto-deploy via GitHub Action (alternative)
+  nctl env copy <node>/<app>/<KEY> <node>/<app>[/<NEW_KEY>] [--template '…{url}…'] [--force]
+                                                                             copy a value between nodes without showing it
+  nctl app move <app> --from <node> --to <node> [--force] [--keep-source-running] [--no-presync] [--no-dns] [--dns-wait 300] [--handoff 30]
+                                                                             move an app with its data (stream via this machine)
+  nctl <name> backup ls <app>                                               snapshots – also older ones on nodes where the app ran before
+  nctl <name> backup restore <app> --from-node <old> [--snapshot <id>] [--only a,b] --confirm <app>
+                                                                             restore an older backup from the previous node here
+  nctl garage-connect <node> --garage <garage-node> [--app garage] [--bucket name] [--force] [--allow-self]
+                                                                             backup target = Garage S3 (own bucket + key per node,
+                                                                             keys are piped, password via one-time link)
+  nctl dns-node <name> | --off                                              node with DNS access (LuaDNS/OVH): app move switches
+                                                                             the A/AAAA records there (setup: nctl <name> dns provider add …)
+  nctl dns-ensure <node> <domain,...> [--dry-run]                           point new (sub)domains to this node
+                                                                             (creates missing A/AAAA at the DNS provider)
   nctl <name> <nodectl-command ...>      e.g.  nctl web-1 status
   nctl all <nodectl-command ...>         runs on every node, returns one combined JSON
 
@@ -138,20 +138,20 @@ def run_root(node: dict, root: str, remote: str, async_: bool, command: str) -> 
         r = subprocess.run(ssh_base(node, root) + [wrapped], capture_output=True, text=True)
         if r.returncode != 0:
             return err(command, "SSH_FAILED", r.stderr.strip()[-400:])
-        return out({"ok": True, "command": command, "data": {"job": jid, "check": f"nctl node job <knoten> {jid}"}})
+        return out({"ok": True, "command": command, "data": {"job": jid, "check": f"nctl node job <node> {jid}"}})
     r = subprocess.run(ssh_base(node, root) + [remote], stdin=None if not sys.stdin.isatty() else subprocess.DEVNULL,
                        capture_output=True, text=True)
     try:
         res = json.loads(r.stdout.strip().splitlines()[-1])
     except (json.JSONDecodeError, IndexError):
-        return err(command, "INTERNAL", "Keine JSON-Antwort", (r.stderr or r.stdout).strip()[-500:])
+        return err(command, "INTERNAL", "No JSON response", (r.stderr or r.stdout).strip()[-500:])
     return out(res, 0 if res.get("ok") else 1)
 
 
 def node_job(node: dict, root: str, jid: str, wait: int) -> int:
     import time as _t
     if not jid.replace("-", "").isalnum():
-        return err("node.job", "USAGE", "Ungültige Job-ID", exit_code=2)
+        return err("node.job", "USAGE", "Invalid job ID", exit_code=2)
     script = (f"cat {ROOT_JOBS}/{jid}.out 2>/dev/null; echo '@@'; "
               f"kill -0 $(cat {ROOT_JOBS}/{jid}.pid 2>/dev/null) 2>/dev/null && echo running || echo stopped; "
               f"echo '@@'; tail -5 {ROOT_JOBS}/{jid}.log 2>/dev/null")
@@ -185,11 +185,11 @@ def node_cmd(argv: list[str]) -> int:
     if sub == "ls":
         return out({"ok": True, "command": "node.ls", "data": {"nodes": cfg["nodes"]}})
     if not pos:
-        return err(f"node.{sub}", "USAGE", "Knotenname fehlt", exit_code=2)
+        return err(f"node.{sub}", "USAGE", "Node name missing", exit_code=2)
     name = pos[0]
     if sub == "add":
         if "host" not in opts:
-            return err("node.add", "USAGE", "--host fehlt", exit_code=2)
+            return err("node.add", "USAGE", "--host missing", exit_code=2)
         cfg["nodes"][name] = {"host": opts["host"], "user": opts.get("user", "nodectl"),
                               "port": int(opts.get("port", 22)), "email": opts.get("email")}
         envs = [rest[i + 1] for i, a in enumerate(rest) if a == "--env" and i + 1 < len(rest)]
@@ -198,7 +198,7 @@ def node_cmd(argv: list[str]) -> int:
         save(cfg)
         return out({"ok": True, "command": "node.add", "data": {"name": name, **cfg["nodes"][name]}})
     if name not in cfg["nodes"]:
-        return err(f"node.{sub}", "NOT_FOUND", f"Knoten {name!r} unbekannt", "nctl node add …")
+        return err(f"node.{sub}", "NOT_FOUND", f"Unknown node {name!r}", "nctl node add …")
     node = cfg["nodes"][name]
     if sub == "rm":
         del cfg["nodes"][name]
@@ -207,14 +207,14 @@ def node_cmd(argv: list[str]) -> int:
     if sub == "init":
         email = opts.get("email") or node.get("email")
         if not email:
-            return err("node.init", "USAGE", "E-Mail für Let's Encrypt fehlt", "--email du@domain.de", 2)
+            return err("node.init", "USAGE", "Email for Let's Encrypt missing", "--email you@example.com", 2)
         root = opts.get("root-user", "root")
         target = f"{root}@{node['host']}"
         tgz = skill_tarball()
         files = [str(HERE / "node" / "nodectl"), str(HERE / "node" / "init.sh")] + ([tgz] if tgz else [])
         r = copy_files(node, target, files)
         if r.returncode != 0:
-            return err("node.init", "SSH_FAILED", r.stderr.strip(), f"Root-Zugang per Key zu {target} prüfen")
+            return err("node.init", "SSH_FAILED", r.stderr.strip(), f"Check key-based root access to {target}")
         passthrough = [f for f in ("--existing-host", "--no-firewall", "--no-ssh-hardening", "--no-auto-updates",
                                    "--ssh-banner", "--no-ssh-banner", "--prepare", "--during-migration") if f in rest]
         if opts.get("backup-time"):
@@ -235,7 +235,7 @@ def node_cmd(argv: list[str]) -> int:
         tgz = skill_tarball()
         r = copy_files(node, target, [str(HERE / "node" / "nodectl"), str(HERE / "node" / "init.sh")] + ([tgz] if tgz else []))
         if r.returncode != 0:
-            return err("node.update", "SSH_FAILED", r.stderr.strip(), f"Root-Zugang per Key zu {target} prüfen")
+            return err("node.update", "SSH_FAILED", r.stderr.strip(), f"Check key-based root access to {target}")
         flags_ = [f for f in ("--ssh-banner", "--no-ssh-banner") if f in rest]
         remote = "bash /tmp/init.sh --update --nodectl /tmp/nodectl " + shlex.join(
             flags_ + (["--skill", "/tmp/" + os.path.basename(tgz)] if tgz else []) + domain_flag(node))
@@ -246,15 +246,15 @@ def node_cmd(argv: list[str]) -> int:
         files = [str(HERE / "node" / f) for f in ("migrate-easypanel", "nodectl")]
         r = copy_files(node, target, files)
         if r.returncode != 0:
-            return err("node.migrate", "SSH_FAILED", r.stderr.strip(), f"Root-Zugang per Key zu {target} prüfen")
+            return err("node.migrate", "SSH_FAILED", r.stderr.strip(), f"Check key-based root access to {target}")
         margs = [a for a in rest[1:] if a not in ("--root-user", root, "--async")]
         remote = "python3 /tmp/migrate-easypanel " + shlex.join(margs)
         return run_root(node, root, remote, "--async" in rest, "node.migrate")
     if sub == "job":
         if len(pos) < 2:
-            return err("node.job", "USAGE", "nctl node job <knoten> <job-id> [--wait 150]", exit_code=2)
+            return err("node.job", "USAGE", "nctl node job <node> <job-id> [--wait 150]", exit_code=2)
         return node_job(node, opts.get("root-user", "root"), pos[1], int(opts.get("wait", 150)))
-    return err(f"node.{sub}", "USAGE", f"Unbekannt: node {sub}", exit_code=2)
+    return err(f"node.{sub}", "USAGE", f"Unknown command: node {sub}", exit_code=2)
 
 
 def _last_json(b: bytes) -> dict | None:
@@ -302,11 +302,11 @@ def dns_node(argv: list[str]) -> int:
         cfg.pop("dns_node", None)
     else:
         if argv[0] not in cfg["nodes"]:
-            return err("dns-node", "NOT_FOUND", f"Knoten {argv[0]!r} unbekannt", "nctl node ls")
+            return err("dns-node", "NOT_FOUND", f"Unknown node {argv[0]!r}", "nctl node ls")
         code, pl = forward(cfg["nodes"][argv[0]], ["dns", "provider", "ls"], subprocess.DEVNULL)
         if code != 0 or not (pl.get("data") or {}).get("providers"):
-            return err("dns-node", "NOT_CONFIGURED", f"Auf {argv[0]} ist noch kein DNS-Anbieter eingerichtet",
-                       f"nctl {argv[0]} dns provider add <name> --type luadns|ovh  (Einmal-Link für den Menschen)")
+            return err("dns-node", "NOT_CONFIGURED", f"No DNS provider set up on {argv[0]} yet",
+                       f"nctl {argv[0]} dns provider add <name> --type luadns|ovh  (one-time link for the user)")
         cfg["dns_node"] = argv[0]
     save(cfg)
     return out({"ok": True, "command": "dns-node", "data": {"dns_node": cfg.get("dns_node")}})
@@ -316,14 +316,14 @@ def dns_ensure(argv: list[str]) -> int:
     pos, _ = flags([a for a in argv if a != "--dry-run"])
     cfg = load()
     if len(pos) < 2 or pos[0] not in cfg["nodes"]:
-        return err("dns-ensure", "USAGE", "nctl dns-ensure <knoten> <domain,...> [--dry-run]", exit_code=2)
+        return err("dns-ensure", "USAGE", "nctl dns-ensure <node> <domain,...> [--dry-run]", exit_code=2)
     dn = cfg.get("dns_node")
     if not dn or dn not in cfg["nodes"]:
-        return err("dns-ensure", "NOT_CONFIGURED", "Kein DNS-Knoten eingestellt", "nctl dns-node <knoten mit dns provider>")
+        return err("dns-ensure", "NOT_CONFIGURED", "No DNS node configured", "nctl dns-node <node with dns provider>")
     _, ips = forward(cfg["nodes"][pos[0]], ["ips"], subprocess.DEVNULL)
     addr = (ips.get("data") or {}).get("ipv4", []) + (ips.get("data") or {}).get("ipv6", [])
     if not addr:
-        return err("dns-ensure", "NOT_FOUND", f"IP-Adressen von {pos[0]} unbekannt")
+        return err("dns-ensure", "NOT_FOUND", f"IP addresses of {pos[0]} unknown")
     code, res = forward(cfg["nodes"][dn], ["dns", "ensure", "--domains", pos[1], "--to-ip", ",".join(addr)]
                         + (["--dry-run"] if "--dry-run" in argv else []), subprocess.DEVNULL)
     return out(res, code)
@@ -352,7 +352,7 @@ def dns_switch_after_move(cfg: dict, src: dict, dst: dict, show: dict, dry: bool
     s_ips = (si.get("data") or {}).get("ipv4", []) + (si.get("data") or {}).get("ipv6", [])
     d_ips = (di.get("data") or {}).get("ipv4", []) + (di.get("data") or {}).get("ipv6", [])
     if not s_ips or not d_ips:
-        return {"ok": False, "error": "IP-Adressen der Knoten unbekannt (nodectl ips)", "domains": doms}
+        return {"ok": False, "error": "IP addresses of the nodes unknown (nodectl ips)", "domains": doms}
     args = ["dns", "switch", "--domains", ",".join(doms), "--from-ip", ",".join(s_ips), "--to-ip", ",".join(d_ips)] \
         + (["--ttl", "60"] if low_ttl else [])
     code, res = forward(cfg["nodes"][dn], args + (["--dry-run"] if dry else []), subprocess.DEVNULL)
@@ -382,8 +382,8 @@ def backup_follow(app: str, src: dict, dst: dict, src_name: str, dst_name: str) 
             {"error": (job.get("error") or {}).get("message")}
     else:
         res["first_backup"] = None
-        res["warning"] = (f"{dst_name} hat kein Backup-Ziel – {app} ist dort ungesichert"
-                          + (f" (auf {src_name} wurde gesichert)" if sd.get("target") else ""))
+        res["warning"] = (f"{dst_name} has no backup target – {app} is not backed up there"
+                          + (f" (it was backed up on {src_name})" if sd.get("target") else ""))
     return res
 
 
@@ -401,7 +401,7 @@ def backup_ls(node_name: str, args: list[str]) -> int:
         n = cfg["nodes"].get(o["node"])
         entry = {"node": o["node"], "host": o["host"], "until": o["until"]}
         if not n:
-            entry["error"] = "Knoten nicht in nctl eingetragen"
+            entry["error"] = "Node not registered in nctl"
         else:
             c, r = forward(n, ["backup", "ls", app, "--host", o["host"], "--until", o["until"]], subprocess.DEVNULL)
             if c == 0:
@@ -411,7 +411,7 @@ def backup_ls(node_name: str, args: list[str]) -> int:
         older.append(entry)
     res.setdefault("data", {})["older"] = older
     if any(e.get("snapshots") for e in older):
-        res["data"]["restore_older"] = (f"nctl {node_name} backup restore {app} --from-node <knoten> "
+        res["data"]["restore_older"] = (f"nctl {node_name} backup restore {app} --from-node <node> "
                                         f"[--snapshot <id>] --confirm {app}")
     return out(res, code)
 
@@ -423,21 +423,21 @@ def backup_restore_from(node_name: str, args: list[str]) -> int:
     dst = cfg["nodes"][node_name]
     pos, opts = flags(args[2:])
     if not pos or not opts.get("from-node"):
-        return err("backup.restore", "USAGE", "nctl <knoten> backup restore <app> --from-node <alt> --confirm <app>", exit_code=2)
+        return err("backup.restore", "USAGE", "nctl <node> backup restore <app> --from-node <old> --confirm <app>", exit_code=2)
     app, src_name = pos[0], opts["from-node"]
     if opts.get("confirm") != app:
-        return err("backup.restore", "CONFIRM_REQUIRED", f"Überschreibt die Daten von {app} auf {node_name}",
+        return err("backup.restore", "CONFIRM_REQUIRED", f"Overwrites the data of {app} on {node_name}",
                    f"--confirm {app}", exit_code=3)
     src = cfg["nodes"].get(src_name)
     if not src:
-        return err("backup.restore", "NOT_FOUND", f"Knoten {src_name!r} unbekannt", "nctl node ls")
+        return err("backup.restore", "NOT_FOUND", f"Unknown node {src_name!r}", "nctl node ls")
     _, og = forward(dst, ["backup", "origin", app], subprocess.DEVNULL)
     o = next((x for x in (og.get("data") or {}).get("origins") or [] if x["node"] == src_name), None)
     if not o and opts.get("host"):  # app did not come by app move: the human names the host explicitly
         o = {"host": opts["host"], "until": None}
     if not o:
-        return err("backup.restore", "NOT_FOUND", f"{app} lief laut {node_name} nicht vorher auf {src_name}",
-                   f"nctl {node_name} backup ls {app} (Herkunft) – oder --host <rechnername> angeben")
+        return err("backup.restore", "NOT_FOUND", f"According to {node_name}, {app} did not run on {src_name} before",
+                   f"nctl {node_name} backup ls {app} (origins) – or pass --host <hostname>")
     snap = opts.get("snapshot", "latest")
     exp = ["backup", "export", app, "--stream", "--snapshot", snap, "--host", o["host"]] + (["--until", o["until"]] if o.get("until") else [])
     imp = ["backup", "restore", app, "--stream", "--confirm", app, "--from-node", src_name] + \
@@ -462,15 +462,15 @@ def garage_connect(argv: list[str]) -> int:
     piped straight into `backup target set --stdin` here; repository initialised; password via one-time link."""
     pos, opts = flags(argv)
     if not pos or not opts.get("garage"):
-        return err("garage.connect", "USAGE", "nctl garage-connect <knoten> --garage <garage-knoten> [--app garage] [--force]", exit_code=2)
+        return err("garage.connect", "USAGE", "nctl garage-connect <node> --garage <garage-node> [--app garage] [--force]", exit_code=2)
     cfg = load()
     name, gname = pos[0], opts["garage"]
     node, gnode = cfg["nodes"].get(name), cfg["nodes"].get(gname)
     if not node or not gnode:
-        return err("garage.connect", "NOT_FOUND", "Knoten unbekannt", "nctl node ls")
+        return err("garage.connect", "NOT_FOUND", "Unknown node", "nctl node ls")
     if name == gname and "--allow-self" not in argv:
-        return err("garage.connect", "SELF_TARGET", f"Backups von {name} lägen auf {name} selbst – fällt der Knoten aus, sind sie mit weg",
-                   "Garage auf einem anderen Knoten nutzen (oder bewusst --allow-self)")
+        return err("garage.connect", "SELF_TARGET", f"Backups of {name} would be on {name} itself – if the node fails, they are lost with it",
+                   "Use Garage on another node (or deliberately --allow-self)")
     app = ["--app", opts["app"]] if opts.get("app") else []
     code, gi = forward(gnode, ["garage", "info"] + app, subprocess.DEVNULL)
     if code != 0:
@@ -481,8 +481,8 @@ def garage_connect(argv: list[str]) -> int:
     code, cur = forward(node, ["backup", "target", "show"], subprocess.DEVNULL)
     old_repo = ((cur.get("data") or {}).get("target") or {}).get("repository") if code == 0 else None
     if old_repo and old_repo != repo and "--force" not in argv:
-        return err("garage.connect", "CONFLICT", f"{name} sichert schon nach {old_repo}",
-                   "--force ersetzt das Ziel (alte Backups bleiben dort liegen, sind aber nicht mehr über nodectl erreichbar)")
+        return err("garage.connect", "CONFLICT", f"{name} already backs up to {old_repo}",
+                   "--force replaces the target (old backups stay there but are no longer reachable through nodectl)")
     keep = [x for k in ("keep-daily", "keep-weekly", "keep-monthly") if opts.get(k) for x in (f"--{k}", opts[k])]
     p1 = subprocess.Popen(ssh_base(gnode) + [remote_nodectl(gnode, ["garage", "grant", name, "--stream", "--bucket", bucket] + app)],
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -503,9 +503,9 @@ def garage_connect(argv: list[str]) -> int:
     if (ts.get("data") or {}).get("password_generated"):
         c2, pl = forward(node, ["backup", "password-link"], subprocess.DEVNULL)
         data["password_link"] = (pl.get("data") or {}).get("url") if c2 == 0 else None
-        warnings.append({"code": "SAVE_RESTIC_PASSWORD", "message": "Neues Backup-Passwort: den Link einmal öffnen und das Passwort "
-                         "im Passwortmanager ablegen – ohne es sind die Backups nicht lesbar"})
-    data["next"] = f"nctl {name} backup run --all (oder auf den nächtlichen Lauf warten)"
+        warnings.append({"code": "SAVE_RESTIC_PASSWORD", "message": "New backup password: open the link once and store the password "
+                         "in a password manager – without it the backups cannot be read"})
+    data["next"] = f"nctl {name} backup run --all (or wait for the nightly run)"
     return out({"ok": code == 0, "command": "garage.connect", "data": data, "warnings": warnings}, 0 if code == 0 else 1)
 
 
@@ -517,14 +517,14 @@ def app_move(argv: list[str]) -> int:
     import time
     pos, opts = flags(argv)
     if not pos or "from" not in opts or "to" not in opts:
-        return err("app.move", "USAGE", "nctl app move <app> --from <knoten> --to <knoten> [--force] [--keep-source-running] [--no-presync]",
+        return err("app.move", "USAGE", "nctl app move <app> --from <node> --to <node> [--force] [--keep-source-running] [--no-presync]",
                    exit_code=2)
     app, cfg = pos[0], load()
     src, dst = cfg["nodes"].get(opts["from"]), cfg["nodes"].get(opts["to"])
     if not src or not dst:
-        return err("app.move", "NOT_FOUND", "Quell- oder Zielknoten unbekannt", "nctl node ls")
+        return err("app.move", "NOT_FOUND", "Unknown source or target node", "nctl node ls")
     if opts["from"] == opts["to"]:
-        return err("app.move", "USAGE", "Quelle und Ziel sind gleich", exit_code=2)
+        return err("app.move", "USAGE", "Source and target are the same", exit_code=2)
     force, keep = "--force" in argv, "--keep-source-running" in argv
     code, show = forward(src, ["app", "show", app], subprocess.DEVNULL)
     if code != 0:
@@ -533,7 +533,7 @@ def app_move(argv: list[str]) -> int:
     exists_there = code == 0
     back = exists_there and bool(((there.get("data") or {}).get("state") or {}).get("stopped"))  # stopped copy there
     if exists_there and not force and not back:
-        return err("app.move", "CONFLICT", f"{app} läuft auf {opts['to']} schon", "--force zum Überschreiben")
+        return err("app.move", "CONFLICT", f"{app} is already running on {opts['to']}", "--force to overwrite")
 
     hook_old = None
     code, hk = forward(src, ["hook", "show", app], subprocess.DEVNULL)
@@ -566,7 +566,7 @@ def app_move(argv: list[str]) -> int:
         if ttl_info and ttl_info["wait"]:
             left = ttl_info["at"] + ttl_info["wait"] - time.time()
             if left > 0:
-                print(json.dumps({"progress": f"warte {round(left)} s auf die alte DNS-TTL (App läuft weiter)"}), file=sys.stderr)
+                print(json.dumps({"progress": f"waiting {round(left)} s for the old DNS TTL (app keeps running)"}), file=sys.stderr)
                 time.sleep(left)
 
     def restore_ttl() -> None:
@@ -596,12 +596,12 @@ def app_move(argv: list[str]) -> int:
         if touched["target"]:  # remove what this move left on the target (only its own leftovers)
             code, ab = forward(dst, ["app", "sync-abort", app], subprocess.DEVNULL)
             gone = (ab.get("data") or {}).get("removed") or []
-            hint += (f" Ziel aufgeräumt: {', '.join(gone)}." if gone else " Auf dem Ziel war nichts aufzuräumen.") if code == 0 \
-                else f" Ziel nicht aufgeräumt: {(ab.get('error') or {}).get('message')} – {cleanup}"
+            hint += (f" Target cleaned up: {', '.join(gone)}." if gone else " Nothing to clean up on the target.") if code == 0 \
+                else f" Target not cleaned up: {(ab.get('error') or {}).get('message')} – {cleanup}"
         return out({"ok": False, "command": "app.move", "error": {"code": "MOVE_FAILED", "message": message, "hint": hint},
                     "data": data}, 1)
 
-    cleanup = f"Ziel aufräumen: nctl {opts['to']} app remove {app} --confirm {app}"
+    cleanup = f"clean up the target: nctl {opts['to']} app remove {app} --confirm {app}"
     if not keep and (not exists_there or back) and "--no-presync" not in argv:
         # 1. while the source keeps running: copy the volumes ahead ...
         code, plan = forward(src, ["app", "sync-plan", app], subprocess.DEVNULL)
@@ -615,15 +615,15 @@ def app_move(argv: list[str]) -> int:
             s1, r1 = _relay(src, ["app", "sync-send", app], dst, recv)
             if not (s1.get("ok") and r1.get("ok")):
                 e = r1.get("error") or s1.get("error") or {}
-                return fail(f"Vorab-Kopie fehlgeschlagen: {e.get('message')}",
-                            "Quelle läuft unverändert weiter. Erneut versuchen oder --no-presync.", {"sync_send": s1, "sync_recv": r1}, False)
+                return fail(f"Presync failed: {e.get('message')}",
+                            "Source keeps running unchanged. Retry or use --no-presync.", {"sync_send": s1, "sync_recv": r1}, False)
         # ... and prepare the target: configuration, .env, keys, certificates, image built or pulled – not started
         touched["target"] = not back  # a stopped copy that was there before is never removed by a failed move
         pe, pi, perr = stream(["app", "export", app, "--stream", "--config-only"],
                               ["app", "import", app, "--stream", "--no-start"] + (["--force"] if back else []))
         if not (pe and pe.get("ok") and pi and pi.get("ok")):
             e = (pi or {}).get("error") or (pe or {}).get("error") or {"message": perr.decode(errors="replace")[-300:]}
-            return fail(f"Ziel vorbereiten fehlgeschlagen: {e.get('message')}", "Quelle läuft unverändert weiter.",
+            return fail(f"Preparing the target failed: {e.get('message')}", "Source keeps running unchanged.",
                         {"export": pe, "import": pi}, False)
         prepared = (pi.get("data") or {}).get("prepared")
         prep_certs = ((pi.get("data") or {}).get("certs") or []) + ((pi.get("data") or {}).get("certs_present") or [])
@@ -635,8 +635,8 @@ def app_move(argv: list[str]) -> int:
             s2, r2 = _relay(src, ["app", "sync-send", app, "--stop"], dst, recv + ["--final", "--force"])
             if not (s2.get("ok") and r2.get("ok")):
                 e = r2.get("error") or s2.get("error") or {}
-                return fail(f"Abgleich nach dem Stopp fehlgeschlagen: {e.get('message')}",
-                            "Quelle wurde wieder gestartet.", {"sync_send": s2, "sync_recv": r2}, True)
+                return fail(f"Sync after the stop failed: {e.get('message')}",
+                            "Source restarted.", {"sync_send": s2, "sync_recv": r2}, True)
             skip = [v["name"] for v in vols]
             s2_fp = (s2.get("data") or {}).get("config_fp")
             presync = {"volumes": skip, "round1": (r1.get("data") or {}).get("stats"), "round2": (r2.get("data") or {}).get("stats")}
@@ -665,7 +665,7 @@ def app_move(argv: list[str]) -> int:
     if not ok:
         return fail(((imp or {}).get("error") or (exp or {}).get("error") or
                      {"message": e_any.decode(errors="replace")[-300:]}).get("message"),
-                    "Quelle wurde wieder gestartet; Ziel ggf. mit app remove aufräumen", {"export": exp, "import": imp}, True)
+                    "Source restarted; if needed, clean up the target with app remove", {"export": exp, "import": imp}, True)
     domains = (show.get("data", {}).get("config", {}).get("http", {}) or {})
     doms = domains.get("domains") or ([domains["domain"]] if domains.get("domain") else [])
     auto = None
@@ -677,7 +677,7 @@ def app_move(argv: list[str]) -> int:
             new_url, old_url = (hn.get("data") or {}).get("url"), hook_old.get("url")
             auto.update({"old_url": old_url, "new_url": new_url})
             if new_url and new_url == old_url:
-                auto["webhook"] = "läuft über die App-Domain – folgt der DNS-Umstellung, bei GitHub ist nichts zu ändern"
+                auto["webhook"] = "runs via the app domain – follows the DNS switch, nothing to change at GitHub"
             elif new_url and old_url and new_url != old_url:
                 if shutil.which("gh") and gh(["auth", "status"]).returncode == 0:
                     import io, contextlib
@@ -685,11 +685,11 @@ def app_move(argv: list[str]) -> int:
                     with contextlib.redirect_stdout(buf):
                         gc = github_connect([opts["to"], app, "--replace-url", old_url])
                     res = _last_json(buf.getvalue().encode()) or {}
-                    auto["webhook"] = "bei GitHub auf den neuen Knoten umgestellt" if gc == 0 and res.get("ok") else \
-                        f"Umstellung fehlgeschlagen: {(res.get('error') or {}).get('message')}"
+                    auto["webhook"] = "switched to the new node at GitHub" if gc == 0 and res.get("ok") else \
+                        f"Switch failed: {(res.get('error') or {}).get('message')}"
                 else:
-                    auto["webhook"] = (f"noch auf dem alten Knoten – bis zur Umstellung deployt das Nachschauen "
-                                       f"(alle {hook_old.get('poll_minutes')} Min.)")
+                    auto["webhook"] = (f"still on the old node – until it is switched, polling deploys "
+                                       f"(every {hook_old.get('poll_minutes')} min)")
                     auto["fix"] = f"nctl github connect {opts['to']} {app} --replace-url {old_url}"
     handoff = None
     if not keep and move_doms and hmin:  # first: old node passes the domains on (devices with a cached old address)
@@ -705,8 +705,8 @@ def app_move(argv: list[str]) -> int:
         restore_ttl()
         if dns is not None:
             dns["ttl"] = {"lowered_to": 60, "waited_seconds": ttl_info["wait"], "restored": ttl_info["previous"],
-                          **({"note": f"Alte TTL länger als die Wartezeit: manche Resolver zeigen bis zu {ttl_info['rest']} s "
-                                      "länger auf den alten Knoten (vorher dns ttl … --ttl 60 setzen)"} if ttl_info["rest"] else {})}
+                          **({"note": f"Old TTL longer than the wait: for up to {ttl_info['rest']} s more, some resolvers "
+                                      "still point to the old node (set dns ttl … --ttl 60 beforehand)"} if ttl_info["rest"] else {})}
     _, dip = forward(dst, ["ips"], subprocess.DEVNULL)
     dst_addr = ", ".join((dip.get("data") or {}).get("ipv4", []) + (dip.get("data") or {}).get("ipv6", [])) or dst["host"]
     managed = {r["domain"] for r in (dns or {}).get("results") or []
@@ -720,13 +720,13 @@ def app_move(argv: list[str]) -> int:
         "presync": presync, "auto_deploy": auto, "handoff": handoff, "seconds": round(time.time() - t_start),
         "certificates": sorted(set(prep_certs + (imp["data"].get("certs") or []) + (imp["data"].get("certs_present") or []))) or None,
         **({"downtime_seconds": round(t_up - t_down, 1)} if t_down else {}), "fast_start": fast,
-        "source_state": "läuft weiter" if keep else "gestoppt (nicht gelöscht)",
+        "source_state": "still running" if keep else "stopped (not deleted)",
         "dns": [{"domain": d, "point_to": dst_addr} for d in doms_manual],
-        "next": ([f"DNS von {', '.join(doms_manual)} auf {dst_addr} umstellen"] if doms_manual else []) +
-                [f"prüfen: nctl {opts['to']} status", f"danach Quelle aufräumen: nctl {opts['from']} app remove {app} --confirm {app}"],
+        "next": ([f"point DNS for {', '.join(doms_manual)} to {dst_addr}"] if doms_manual else []) +
+                [f"check: nctl {opts['to']} status", f"then clean up the source: nctl {opts['from']} app remove {app} --confirm {app}"],
         "rollback": f"nctl {opts['to']} app remove {app} --confirm {app} && nctl {opts['from']} apply {app}"},
-        "warnings": ([{"code": "CERTS_COPIED", "message": f"Zertifikate übernommen: {', '.join(imp['data'].get('certs') or [])} – "
-                       "Ziel antwortet nach der DNS-Umstellung sofort mit HTTPS"}] if imp["data"].get("certs") else []) +
+        "warnings": ([{"code": "CERTS_COPIED", "message": f"Certificates copied: {', '.join(imp['data'].get('certs') or [])} – "
+                       "the target answers with HTTPS right after the DNS switch"}] if imp["data"].get("certs") else []) +
                     ([{"code": "BACKUP_TARGET_MISSING", "message": backup["warning"]}] if backup.get("warning") else [])})
 
 
@@ -736,11 +736,11 @@ def github_key(argv: list[str]) -> int:
     The private key never leaves this machine except towards GitHub."""
     pos, opts = flags(argv)
     if len(pos) < 2:
-        return err("github-key", "USAGE", "nctl github-key <knoten> <app> [--repo owner/name]", exit_code=2)
+        return err("github-key", "USAGE", "nctl github-key <node> <app> [--repo owner/name]", exit_code=2)
     name, app = pos[0], pos[1]
     cfg = load()
     if name not in cfg["nodes"]:
-        return err("github-key", "NOT_FOUND", f"Knoten {name!r} unbekannt")
+        return err("github-key", "NOT_FOUND", f"Unknown node {name!r}")
     node = cfg["nodes"][name]
     kdir = CONF.parent / "keys"
     kdir.mkdir(parents=True, exist_ok=True)
@@ -766,12 +766,12 @@ def github_key(argv: list[str]) -> int:
             rr = subprocess.run(["gh", "secret", "set", sname, "-R", repo], input=value, capture_output=True, text=True)
             (secrets_set.append(sname) if rr.returncode == 0 else notes.append(f"{sname}: {rr.stderr.strip()[:200]}"))
     elif repo:
-        notes.append("gh CLI nicht gefunden – Secrets bitte von Hand anlegen")
+        notes.append("gh CLI not found – create the secrets manually")
     return out({"ok": True, "command": "github-key", "data": {
         "node": name, "app": app, "fingerprint": res["data"].get("fingerprint"),
         "private_key_file": str(key), "secrets_set": secrets_set,
-        "secrets_needed": {"NODECTL_SSH_KEY": f"Inhalt von {key}", "NODECTL_HOST": node["host"],
-                           "NODECTL_KNOWN_HOSTS": "Ausgabe von ssh-keyscan (siehe known_hosts)"},
+        "secrets_needed": {"NODECTL_SSH_KEY": f"Contents of {key}", "NODECTL_HOST": node["host"],
+                           "NODECTL_KNOWN_HOSTS": "Output of ssh-keyscan (see known_hosts)"},
         "known_hosts": ks, "workflow_template": str(HERE / "github" / "deploy.yml"),
         "notes": notes}})
 
@@ -795,19 +795,19 @@ def github_connect(argv: list[str]) -> int:
     import time
     pos, opts = flags([a for a in argv if a not in ("--poll-only",)])
     if len(pos) < 2:
-        return err("github.connect", "USAGE", "nctl github connect <knoten> <app> [--repo owner/name] [--poll-only] [--poll N] "
-                   "[--replace-url <alte Webhook-URL>]", exit_code=2)
+        return err("github.connect", "USAGE", "nctl github connect <node> <app> [--repo owner/name] [--poll-only] [--poll N] "
+                   "[--replace-url <old webhook URL>]", exit_code=2)
     name, app = pos[0], pos[1]
     cfg = load()
     if name not in cfg["nodes"]:
-        return err("github.connect", "NOT_FOUND", f"Knoten {name!r} unbekannt", "nctl node ls")
+        return err("github.connect", "NOT_FOUND", f"Unknown node {name!r}", "nctl node ls")
     node = cfg["nodes"][name]
     if not shutil.which("gh"):
-        return err("github.connect", "GH_MISSING", "Die GitHub-Kommandozeile gh ist auf diesem Rechner nicht installiert",
-                   "macOS: brew install gh · Linux: https://cli.github.com · danach gh auth login "
-                   "(oder ohne gh: nctl <knoten> hook enable <app> und hook link <app>)")
+        return err("github.connect", "GH_MISSING", "The GitHub CLI gh is not installed on this machine",
+                   "macOS: brew install gh · Linux: https://cli.github.com · then gh auth login "
+                   "(or without gh: nctl <node> hook enable <app> and hook link <app>)")
     if gh(["auth", "status"]).returncode != 0:
-        return err("github.connect", "GH_LOGIN", "gh ist nicht bei GitHub angemeldet", "gh auth login  (Code-Anmeldung im Browser)")
+        return err("github.connect", "GH_LOGIN", "gh is not logged in to GitHub", "gh auth login  (code sign-in in the browser)")
     code, show = forward(node, ["app", "show", app], subprocess.DEVNULL)
     if code != 0:
         return out(show, code)
@@ -818,7 +818,7 @@ def github_connect(argv: list[str]) -> int:
         m = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$", src.get("repo", ""))
         repo = m.group(1) if m else None
     if not repo:
-        return err("github.connect", "USAGE", "Repo unbekannt", "--repo owner/name")
+        return err("github.connect", "USAGE", "Repo unknown", "--repo owner/name")
     steps, warnings = [], []
     # 1. read key for the node (deploy key without write access)
     code, rk = forward(node, ["repokey", app], subprocess.DEVNULL)
@@ -828,10 +828,10 @@ def github_connect(argv: list[str]) -> int:
     blob = pub.split()[1]
     lst = gh(["repo", "deploy-key", "list", "-R", repo, "--json", "key,title"])
     if lst.returncode != 0:
-        return err("github.connect", "GH_FAILED", f"Deploy-Keys von {repo} nicht lesbar: {lst.stderr.strip()[:300]}",
-                   "Braucht Admin-Rechte am Repo")
+        return err("github.connect", "GH_FAILED", f"Cannot read deploy keys of {repo}: {lst.stderr.strip()[:300]}",
+                   "Requires admin permissions on the repo")
     if any(blob in (k.get("key") or "") for k in json.loads(lst.stdout or "[]")):
-        steps.append("Lese-Schlüssel war schon eingetragen")
+        steps.append("Read key was already registered")
     else:
         import tempfile
         with tempfile.NamedTemporaryFile("w", suffix=".pub", delete=False) as fh:
@@ -842,15 +842,15 @@ def github_connect(argv: list[str]) -> int:
         finally:
             os.unlink(kf)
         if add.returncode != 0:
-            return err("github.connect", "GH_FAILED", f"Lese-Schlüssel nicht eingetragen: {add.stderr.strip()[:300]}")
-        steps.append("Lese-Schlüssel eingetragen (ohne Schreibrecht)")
+            return err("github.connect", "GH_FAILED", f"Read key not registered: {add.stderr.strip()[:300]}")
+        steps.append("Read key registered (without write access)")
     # 2. auto-deploy on the node
     en = ["hook", "enable", app] + (["--poll-only"] if "--poll-only" in argv else []) + \
          (["--poll", opts["poll"]] if opts.get("poll") else [])
     code, he = forward(node, en, subprocess.DEVNULL)
     if code != 0:
         return out(he, code)
-    steps.append("Auto-Deploy auf dem Knoten eingeschaltet" + (" (nur Nachschauen)" if "--poll-only" in argv else ""))
+    steps.append("Auto-deploy enabled on the node" + (" (polling only)" if "--poll-only" in argv else ""))
     hook_id = None
     if "--poll-only" not in argv:
         # 3. webhook at GitHub; the secret only travels node → here → gh (stdin)
@@ -876,13 +876,13 @@ def github_connect(argv: list[str]) -> int:
             r = gh(["api", "-X", "POST", f"repos/{repo}/hooks", "--input", "-"], json.dumps(body))
         del secret, body
         if r.returncode != 0:
-            return err("github.connect", "GH_FAILED", f"Webhook nicht angelegt: {r.stderr.strip()[:300]}",
-                       f"Von Hand: nctl {name} hook link {app}")
+            return err("github.connect", "GH_FAILED", f"Webhook not created: {r.stderr.strip()[:300]}",
+                       f"Manually: nctl {name} hook link {app}")
         try:
             hook_id = json.loads(r.stdout).get("id")
         except json.JSONDecodeError:
             hook_id = None
-        steps.append(("Webhook aktualisiert" if existing else "Webhook angelegt") + f" ({url})")
+        steps.append(("Webhook updated" if existing else "Webhook created") + f" ({url})")
         if hook_id and existing:
             gh(["api", "-X", "POST", f"repos/{repo}/hooks/{hook_id}/pings"])
         time.sleep(4)  # GitHub sends a ping right away
@@ -890,15 +890,15 @@ def github_connect(argv: list[str]) -> int:
     d = info.get("data") or {}
     ping = next((x for x in d.get("deliveries") or [] if x.get("event") == "ping"), None)
     if "--poll-only" not in argv and not ping:
-        warnings.append({"code": "NO_PING_YET", "message": "Noch kein Ping von GitHub angekommen",
-                         "hint": f"in ein paar Sekunden: nctl {name} hook show {app}"})
+        warnings.append({"code": "NO_PING_YET", "message": "No ping from GitHub received yet",
+                         "hint": f"Check again in a few seconds: nctl {name} hook show {app}"})
     elif ping and ping.get("status") != 200:
-        warnings.append({"code": "PING_FAILED", "message": f"Ping kam an, Antwort {ping.get('status')}: {ping.get('reason', '')}"})
+        warnings.append({"code": "PING_FAILED", "message": f"Ping arrived, response {ping.get('status')}: {ping.get('reason', '')}"})
     return out({"ok": True, "command": "github.connect", "data": {
         "node": name, "app": app, "repo": repo, "steps": steps, "trigger": d.get("trigger"),
         "poll_minutes": d.get("poll_minutes"), "webhook_url": d.get("url"), "webhook_id": hook_id,
         "secret_fingerprint": d.get("secret_fingerprint"), "ping": ping,
-        "next": [f"Push auf {d.get('branch', 'main')} → Deploy startet; Stand: nctl {name} hook show {app}"]},
+        "next": [f"Push to {d.get('branch', 'main')} → deploy starts; status: nctl {name} hook show {app}"]},
         "warnings": warnings})
 
 
@@ -908,14 +908,14 @@ def env_copy(argv: list[str]) -> int:
     import hashlib
     pos, opts = flags([a for a in argv if a != "--force"])
     if len(pos) < 2:
-        return err("env.copy", "USAGE", "nctl env copy <knoten>/<app>/<KEY> <knoten>/<app>[/<NEUER_KEY>] [--template '…{url}…'] [--force]", exit_code=2)
+        return err("env.copy", "USAGE", "nctl env copy <node>/<app>/<KEY> <node>/<app>[/<NEW_KEY>] [--template '…{url}…'] [--force]", exit_code=2)
     a, b = pos[0].split("/"), pos[1].split("/")
     if len(a) != 3 or len(b) not in (2, 3):
-        return err("env.copy", "USAGE", "Format: knoten/app/KEY  →  knoten/app[/KEY]", exit_code=2)
+        return err("env.copy", "USAGE", "Format: node/app/KEY  →  node/app[/KEY]", exit_code=2)
     cfg = load()
     for n in (a[0], b[0]):
         if n not in cfg["nodes"]:
-            return err("env.copy", "NOT_FOUND", f"Knoten {n!r} unbekannt", "nctl node ls")
+            return err("env.copy", "NOT_FOUND", f"Unknown node {n!r}", "nctl node ls")
     to_key = b[2] if len(b) == 3 else a[2]
     tpl = opts.get("template")
     if a[0] == b[0]:
@@ -940,7 +940,7 @@ def env_copy(argv: list[str]) -> int:
             else:
                 want = value
             if have.get("fingerprint") != "sha256:" + hashlib.sha256(want.encode()).hexdigest()[:12]:
-                return err("env.copy", "CONFLICT", f"{to_key} ist auf {b[0]}/{b[1]} schon mit anderem Wert gesetzt", "--force zum Überschreiben")
+                return err("env.copy", "CONFLICT", f"{to_key} is already set on {b[0]}/{b[1]} with a different value", "--force to overwrite")
     code, st = forward_input(dst, ["env", "set", b[1], to_key] + (["--template", tpl] if tpl else []), value)
     del value
     if code != 0:
@@ -997,7 +997,7 @@ def main(argv: list[str]) -> int:
             worst = max(worst, code)
         return out({"ok": worst == 0, "command": "all." + ".".join(args[:2]), "data": results}, worst)
     if target not in cfg["nodes"]:
-        return err("forward", "NOT_FOUND", f"Knoten {target!r} unbekannt", "nctl node ls")
+        return err("forward", "NOT_FOUND", f"Unknown node {target!r}", "nctl node ls")
     if args[:2] == ["backup", "ls"] and len(args) > 2:
         return backup_ls(target, args)
     if args[:2] == ["backup", "restore"] and "--from-node" in args:
