@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -247,6 +248,101 @@ class GithubAction(unittest.TestCase):
         code, res = self.connect("--poll-only")
         self.assertEqual((code, res["error"]["code"]), (2, "USAGE"))
         self.assertEqual(self.calls, [])
+
+
+def options_read_by(tree: ast.Module, func: str) -> set[str]:
+    """Options a command function of nodusctl reads: opts.get("x"), opts["x"], "x" in opts, and the --x it compares
+    with its arguments ("--force" in argv, a == "--env", or a loop over a tuple of them)."""
+    f = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == func)
+    loops: dict[str, list[str]] = {}  # loop variable -> the constants it runs over
+    for n in ast.walk(f):
+        if isinstance(n, (ast.comprehension, ast.For)) and isinstance(n.target, ast.Name) \
+                and isinstance(n.iter, (ast.Tuple, ast.List)):
+            loops.setdefault(n.target.id, []).extend(e.value for e in n.iter.elts if isinstance(e, ast.Constant))
+
+    def strings(n):
+        if isinstance(n, ast.Constant) and isinstance(n.value, str):
+            return [n.value]
+        if isinstance(n, (ast.Tuple, ast.List, ast.Set)):
+            return [e.value for e in n.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+        return loops.get(n.id, []) if isinstance(n, ast.Name) else []
+
+    found = set()
+    for n in ast.walk(f):
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and getattr(n.func.value, "id", None) == "opts" \
+                and n.func.attr == "get" and n.args:
+            found.update(strings(n.args[0]))
+        elif isinstance(n, ast.Subscript) and getattr(n.value, "id", None) == "opts":
+            found.update(strings(n.slice))
+        elif isinstance(n, ast.Compare) and len(n.ops) == 1:
+            if isinstance(n.ops[0], (ast.In, ast.NotIn)) and getattr(n.comparators[0], "id", None) == "opts":
+                found.update(strings(n.left))
+            else:
+                found.update(c[2:] for side in (n.left, n.comparators[0]) for c in strings(side) if c[:2] == "--" and c[2:])
+    return found
+
+
+class OwnOptions(unittest.TestCase):
+    """The commands nodusctl runs itself check their options before anything runs, like nodectl does on the node."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="nodus-own-"))
+        tools = self.tmp / "bin"
+        tools.mkdir()
+        for tool in ("ssh", "scp"):  # record every call instead of reaching a node
+            (tools / tool).write_text(f'#!/bin/sh\necho "$0 $*" >> "{self.tmp}/calls"\nexit 99\n')
+            (tools / tool).chmod(0o755)
+        (self.tmp / "nodes.json").write_text(json.dumps({"nodes": {
+            "a": {"host": "192.0.2.10", "user": "nodectl", "port": 22},
+            "b": {"host": "192.0.2.11", "user": "nodectl", "port": 22}}}))
+        self.env = {**os.environ, "NCTL_CONFIG": str(self.tmp / "nodes.json"),
+                    "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"}
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, True)
+
+    def run_nu(self, *argv):
+        p = subprocess.run([sys.executable, str(NODUSCTL), *argv], capture_output=True, text=True, env=self.env,
+                           stdin=subprocess.DEVNULL, timeout=60)
+        return p.returncode, json.loads(p.stdout.strip().splitlines()[-1])
+
+    def test_unknown_option_before_ssh(self):
+        for argv in (["app", "move", "web", "--from", "a", "--to", "b", "--plan"],
+                     ["node", "init", "a", "--email", "ops@example.com", "--no-firewal"],
+                     ["garage-connect", "a", "--garage", "b", "--keep-daly", "3"],
+                     ["a", "backup", "restore", "web", "--from-node", "b", "--confirm", "web", "--snapshots", "x"],
+                     ["dns-ensure", "a", "web.example.com", "--dryrun"],
+                     ["mcp", "setup", "--config", "nodes.json"]):
+            with self.subTest(argv=argv):
+                code, res = self.run_nu(*argv)
+                self.assertEqual((code, res["error"]["code"]), (2, "USAGE"), res)
+        self.assertFalse((self.tmp / "calls").exists())
+
+    def test_switch_with_a_value(self):
+        code, res = self.run_nu("app", "move", "web", "--from", "a", "--to", "b", "--force=no")
+        self.assertEqual((code, res["error"]["code"]), (2, "USAGE"))
+        self.assertIn("takes no value", res["error"]["message"])
+
+    def test_name_equals_value(self):
+        code, res = self.run_nu("node", "add", "c", "--host=192.0.2.12", "--user=deploy")
+        self.assertEqual(code, 0, res)
+        self.assertEqual((res["data"]["host"], res["data"]["user"]), ("192.0.2.12", "deploy"))
+
+    def test_other_commands_are_checked_by_the_node(self):
+        self.run_nu("a", "deploy", "web", "--bogus")
+        self.assertIn("deploy web --bogus", (self.tmp / "calls").read_text())
+
+    def test_options_read_are_accepted(self):
+        tree = ast.parse(NODUSCTL.read_text(encoding="utf-8"))
+        own = {"node_cmd": " ".join(v for k, v in nu.OWN_OPTIONS.items() if k.startswith("node ")),
+               "mcp_setup": nu.OWN_OPTIONS["mcp setup"], "skill_cmd": nu.OWN_OPTIONS["skill install"],
+               "github_key": nu.OWN_OPTIONS["github-key"], "github_connect": nu.OWN_OPTIONS["github connect"],
+               "env_copy": nu.OWN_OPTIONS["env copy"], "dns_node": nu.OWN_OPTIONS["dns-node"],
+               "dns_ensure": nu.OWN_OPTIONS["dns-ensure"], "app_move": nu.OWN_OPTIONS["app move"],
+               "garage_connect": nu.OWN_OPTIONS["garage-connect"], "backup_restore_from": nu.RESTORE_FROM_OPTIONS}
+        for func, known in own.items():
+            with self.subTest(function=func):
+                self.assertLessEqual(options_read_by(tree, func), {k.rstrip("=") for k in known.split()})
 
 
 if __name__ == "__main__":

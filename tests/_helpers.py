@@ -5,6 +5,7 @@ Python package `mcp` skip themselves when it is missing.
 """
 from __future__ import annotations
 
+import ast
 import atexit
 import importlib.machinery
 import importlib.util
@@ -63,3 +64,62 @@ def run_node(*args: str, stdin: str | None = None, root: Path | None = None) -> 
     lines = [line for line in p.stdout.splitlines() if line.strip()]
     obj = json.loads(lines[-1]) if lines else {}
     return p.returncode, obj, lines
+
+
+def options_read(tree: ast.Module, func: str, param: str = "opts", _seen: tuple = ()) -> set[str]:
+    """Names a function reads from its options dict – opts.get("x"), opts["x"], "x" in opts – also in the helpers it
+    hands the dict on to. Static, so it may miss a read (a key from a loop variable), but what it finds is read."""
+    funcs = {n.name: n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    if func not in funcs or (func, param) in _seen:
+        return set()
+    keys: set[str] = set()
+    for n in ast.walk(funcs[func]):
+        key = None
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name) \
+                and n.func.value.id == param and n.func.attr in ("get", "pop", "setdefault") and n.args:
+            key = n.args[0]
+        elif isinstance(n, ast.Subscript) and isinstance(n.value, ast.Name) and n.value.id == param:
+            key = n.slice
+        elif isinstance(n, ast.Compare) and isinstance(n.ops[0], (ast.In, ast.NotIn)) \
+                and isinstance(n.comparators[0], ast.Name) and n.comparators[0].id == param:
+            key = n.left
+        elif isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in funcs:
+            callee = funcs[n.func.id]
+            names = [a.arg for a in callee.args.args + callee.args.kwonlyargs]
+            passed = dict(zip(names, n.args)) | {k.arg: k.value for k in n.keywords if k.arg}
+            for name, value in passed.items():
+                if isinstance(value, ast.Name) and value.id == param:
+                    keys |= options_read(tree, n.func.id, name, _seen + ((func, param),))
+        if isinstance(key, ast.Constant) and isinstance(key.value, str):
+            keys.add(key.value)
+    return keys
+
+
+def node_calls(tree: ast.Module, commands) -> list[tuple[str, set[str], int]]:
+    """Calls of nodectl written as one list expression – ["backup", "run", app, "--async"], also joined with + and
+    conditional parts: (command, the --options in it, line). Lists built up step by step are not followed."""
+    def chain(n):  # the operands of a + chain, left to right
+        return chain(n.left) + chain(n.right) if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Add) else [n]
+
+    def options(n):
+        return {c.value[2:] for c in ast.walk(n) if isinstance(c, ast.Constant) and isinstance(c.value, str)
+                and c.value.startswith("--") and c.value[2:3].isalpha()}
+
+    found, inner = [], set()
+    for n in ast.walk(tree):
+        if id(n) in inner or not isinstance(n, (ast.BinOp, ast.List)):
+            continue
+        parts = chain(n)
+        if not isinstance(parts[0], ast.List):
+            continue
+        words = []
+        for e in parts[0].elts:
+            if not (isinstance(e, ast.Constant) and isinstance(e.value, str)):
+                break
+            words.append(e.value)
+        command = next((" ".join(words[:k]) for k in (3, 2, 1) if " ".join(words[:k]) in commands), None)
+        if command:
+            found.append((command, set().union(*(options(p) for p in parts)), n.lineno))
+            inner |= {id(x) for x in ast.walk(n)}
+    return found
+

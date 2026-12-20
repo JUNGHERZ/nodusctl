@@ -1461,8 +1461,26 @@ def cmd_import(opts):
                                     "env check <app> for each app"]}, warnings)
 
 
+FLAGS_WITH_VALUE = {"out", "bundle", "confirm", "api-url"}
+OPTIONS = {"inventory": "api-url api-key-stdin",
+           "export": "out confirm save-images no-stop move-data dry-run force api-url api-key-stdin",
+           "resume": "bundle", "uninstall": "bundle confirm keep-etc keep-swarm", "import": "bundle apply force"}
+
+
+def check_options(cmd, opts):
+    """An unknown option is USAGE before anything runs, never ignored: a typo in --keep-swarm must not remove the swarm."""
+    known = OPTIONS[cmd].split()
+    hint = "Options of " + cmd + ": " + ", ".join("--" + k for k in known)
+    unknown = sorted(k for k in opts if k not in known)
+    if unknown:
+        raise Fail("USAGE", f"Unknown option for `{cmd}`: " + ", ".join("--" + k for k in unknown), hint, 2)
+    for k, v in opts.items():
+        if v is not True and k not in FLAGS_WITH_VALUE:
+            raise Fail("USAGE", f"--{k} takes no value (got --{k}={v})", hint, 2)
+
+
 def parse(argv):
-    flags_with_value = {"out", "bundle", "confirm", "api-url"}
+    flags_with_value = FLAGS_WITH_VALUE
     pos, opts, i = [], {}, 0
     while i < len(argv):
         a = argv[i]
@@ -1489,6 +1507,7 @@ def main(argv):
     try:
         if cmd not in handlers:
             return emit("help", {"version": VERSION, "usage": __doc__.strip().splitlines()})
+        check_options(cmd, opts)
         return handlers[cmd](opts)
     except Fail as f:
         err = {"code": f.code, "message": f.message, **({"hint": f.hint} if f.hint else {})}

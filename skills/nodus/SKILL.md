@@ -29,7 +29,8 @@ GitHub steps with `gh` (`nodusctl github connect`, also `--action`, and `nodusct
 give the user the exact command.
 
 The node itself says which commands exist: `nodusctl <node> describe` or `nodectl_read(command="describe")`.
-Don't call anything that is missing there, and don't rebuild it by hand with Docker.
+Don't call anything that is missing there, and don't rebuild it by hand with Docker. A flag a command doesn't take
+is `USAGE` and nothing runs; the hint lists the command's flags.
 
 ## Basic workflow
 Read first, then change: `status` → `app show`/`plan` → change → `status`/`logs`. For any problem, run `doctor` first

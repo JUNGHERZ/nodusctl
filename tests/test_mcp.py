@@ -4,7 +4,9 @@ Needs the Python package `mcp` (pip install -r mcp/requirements.txt); skipped wi
 """
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -284,6 +286,19 @@ class RemoveInTwoSteps(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("on your own", self.m.CONFIRM.ASK)
         self.assertIn("on your own", self.m.CONFIRM.ASK_OR_SELF)
         self.assertIn('op="rm"', self.m.INSTRUCTIONS)
+
+
+@unittest.skipUnless(HAVE_MCP, "Python package mcp is not installed")
+class CommandLine(unittest.TestCase):
+    def test_wrong_call_is_usage_as_json(self):
+        m = server()
+        for argv in (["url", "--rotat"], ["bogus"], ["serve", "--http", "--port", "1"]):
+            with self.subTest(argv=argv):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as stop:
+                    m.main(argv)
+                self.assertEqual(stop.exception.code, 2)
+                self.assertEqual(json.loads(out.getvalue())["error"]["code"], "USAGE")
 
 
 if __name__ == "__main__":

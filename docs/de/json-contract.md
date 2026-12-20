@@ -109,7 +109,8 @@ Von Hand rufst du sie nicht auf: `nodusctl app move`, `nodusctl <knoten> backup 
 
 ## Versionen
 
-- `describe` ist der Vertrag in maschinenlesbarer Form: jeder Befehl mit `command`, `description`, `args`, `flags`, `destructive`, `stdin` und `available`, dazu `exit_codes` und die Liste der `--async`-Befehle.
+- `describe` ist der Vertrag in maschinenlesbarer Form: jeder Befehl mit `command`, `description`, `args`, `flags`, `destructive`, `stdin` und `available`, dazu `exit_codes` und die Liste der `--async`-Befehle. `--help` hinter einem Befehl zeigt seinen Eintrag und führt nichts aus.
+- Ein Befehl nimmt nur die Flags, die sein Eintrag nennt. Jedes andere Flag und ein Wert für einen Schalter (`--force=no`) sind `USAGE`, bevor etwas läuft, und werden nie übergangen. Das gilt auch für die eigenen Befehle von `nodusctl` und die Easypanel-Migration. Ist `nodusctl` neuer als ein Knoten und das Flag neu, nennt der Hinweis die Version des Knotens: `nodusctl node update <node>` bringt ihn auf den neuen Stand.
 - Neue Versionen ergänzen Befehle, Flags, Felder, Codes und Werkzeuge. Sie entfernen oder benennen keine um. Tests im Repository prüfen das gegen den Vertrag des letzten Releases vor 1.0 (`tests/fixtures/contract-0.12.json`): 103 Befehle, ihre Flags, die Fehlercodes und die 27 MCP-Werkzeuge.
 - Das Metrik-Schema `nodectl.metrics/v1` bekommt neue Felder dazu; bestehende ändern sich nur mit einem `v2`.
 - Lies die Felder, die du kennst, und übergehe die anderen, dann bringen neue Felder deinen Agenten nie aus dem Tritt.
@@ -120,7 +121,7 @@ Von Hand rufst du sie nicht auf: `nodusctl app move`, `nodusctl <knoten> backup 
 
 | Code | Bedeutung | Was meist hilft |
 |---|---|---|
-| `USAGE` | Der Aufruf ist falsch: unbekannter Befehl, fehlendes oder ungültiges Argument, `--async`, wo es nicht geht. Exit-Code `2`. | `hint` und `describe` lesen, dann den Aufruf korrigieren. |
+| `USAGE` | Der Aufruf ist falsch: unbekannter Befehl oder unbekanntes Flag, fehlendes oder ungültiges Argument, ein Wert für einen Schalter, `--async`, wo es nicht geht. Es ist nichts gelaufen. Exit-Code `2`. | `hint` und `describe` lesen, dann den Aufruf korrigieren. |
 | `NOT_FOUND` | Etwas, das der Aufruf nennt, gibt es nicht: eine App, einen Knoten, Job, Snapshot, `.env`-Schlüssel, eine Datei, ein Volume, einen Port, Container oder DNS-Anbieter. | Den Namen prüfen: `app ls`, `nodusctl node ls`, `job ls`, `backup ls`. |
 | `CONFLICT` | Der Aufruf passt nicht zum aktuellen Zustand: Die App-Datei ist ungültig, der Name existiert, ein anderer Schritt für diese App läuft, ein Port überschneidet sich, ein anderer Wert oder ein anderes Ziel ist schon gesetzt, oder der Schritt passt nicht zur App, etwa `rollback` bei einer Compose-App. | `message` und `hint` lesen. Warten, wenn ein anderer Schritt läuft; `--force` nur, wo `hint` es anbietet, und erst nach Rückfrage. |
 | `CONFIRM_REQUIRED` | Ein destruktiver Schritt ohne seine Bestätigung. Exit-Code `3`. | Den Menschen fragen, dann mit dem Flag aus `hint` wiederholen, etwa `--confirm shop`. |

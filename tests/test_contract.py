@@ -6,13 +6,17 @@ nodectl 0.12 offered (fixtures/contract-0.12.json).
 from __future__ import annotations
 
 import ast
+import json
 import re
+import shlex
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from _helpers import MCP_SERVER, MIGRATE, NODECTL, NODUSCTL, REPO, contract, run_node
+from _helpers import MCP_SERVER, MIGRATE, NODECTL, NODUSCTL, REPO, contract, load, node_calls, nodectl, options_read, run_node
 
 ENVELOPE_OK = {"ok", "command", "node", "data", "warnings"}
 ENVELOPE_ERR = {"ok", "command", "node", "error"}
@@ -170,6 +174,116 @@ class Calls(unittest.TestCase):
         rc, obj, _ = self.node("rules", "show")
         self.assertIn("weekdays", obj["data"]["rules"])
         self.assertError(self.node("rules", "clear"), "CONFIRM_REQUIRED", 3)
+
+
+class Options(unittest.TestCase):
+    """An option a command does not know is USAGE (exit 2) before anything runs, never ignored: a typo must not change
+    what happens. So every option the code reads, and every option the callers pass, must be one the command takes."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.nc = nodectl()
+        cls.root = Path(tempfile.mkdtemp(prefix="nodus-opts-"))
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.root, True)
+
+    def node(self, *args):
+        return run_node(*args, root=self.root)
+
+    def assertUsage(self, result, *words):
+        rc, obj, lines = result
+        self.assertEqual((rc, len(lines), obj["error"]["code"]), (2, 1, "USAGE"), obj)
+        for word in words:
+            self.assertIn(word, obj["error"]["message"])
+
+    def test_unknown_option(self):
+        self.assertUsage(self.node("version", "--bogus"), "--bogus")
+        self.assertUsage(self.node("app", "ls", "--plan=x", "--all"), "--all", "--plan")
+        hint = self.node("deploy", "web", "--refs", "main")[1]["error"]["hint"]
+        self.assertIn("--ref <sha|branch|tag>", hint)
+        self.assertIn("--async", hint)
+
+    def test_switch_with_a_value(self):
+        self.assertUsage(self.node("app", "remove", "web", "--confirm", "web", "--purge-volumes=no"), "takes no value")
+        self.assertUsage(self.node("deploy", "web", "--async=1"), "takes no value")
+
+    def test_checked_before_a_job_starts(self):
+        self.assertUsage(self.node("deploy", "web", "--bogus", "--async"), "--bogus")
+        self.assertFalse((self.root / "state" / "jobs").exists())
+
+    def test_help_shows_the_entry_and_runs_nothing(self):
+        rc, obj, _ = self.node("app", "remove", "web", "--confirm", "web", "--help")
+        self.assertEqual((rc, obj["command"]), (0, "describe"))
+        self.assertEqual([c["command"] for c in obj["data"]["commands"]], ["app remove"])
+        self.assertEqual(len(self.node("--help")[1]["data"]["commands"]), len(self.nc.COMMANDS))
+
+    def test_nothing_checked_after_double_dash(self):
+        rc, obj, _ = self.node("app", "exec", "web", "--confirm", "web", "--", "ls", "--color=never")
+        self.assertEqual(obj["error"]["code"], "NOT_FOUND")  # the missing app, not the option of ls
+
+    def test_from_node_only_through_nodusctl(self):
+        self.assertUsage(self.node("backup", "restore", "web", "--confirm", "web", "--from-node", "old"), "nodusctl")
+
+    def test_hidden_options(self):
+        # the systemd timer, the forced command of a gateway key and the 0.12 name of --length
+        self.assertEqual(self.node("backup", "run", "--all", "--scheduled")[0], 0)
+        self.assertEqual(self.node("ssh-gateway", "agent", "--scope", "read")[0], 0)
+        self.assertEqual(self.node("env", "generate", "web", "TOKEN", "--bytes", "16")[1]["error"]["code"], "NOT_FOUND")
+
+    def test_every_option_read_is_accepted(self):
+        tree = ast.parse(NODECTL.read_text(encoding="utf-8"))
+        funcs = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+        shared = {"backup target link": {"port", "target", "include-env"}}  # parser of `backup target set`; link is S3 only
+        for name, entry in self.nc.COMMANDS_TABLE.items():
+            f = funcs[entry[0].__name__]
+            with self.subTest(command=name):
+                reads = options_read(tree, f.name, f.args.args[1].arg) - {"--"} - shared.get(name, set())
+                self.assertLessEqual(reads, self.nc.command_options(name))
+
+    def test_value_options_take_their_value(self):
+        for name, entry in self.nc.COMMANDS_TABLE.items():
+            for spec in entry[3]:
+                words = spec.split()
+                for flag, after in zip(words, words[1:]):
+                    if re.fullmatch(r"--[a-z0-9][a-z0-9-]*", flag) and not after.startswith(("--", "|", "(", "[")):
+                        with self.subTest(command=name, spec=spec):
+                            self.assertIn(flag[2:], self.nc.VALUE_FLAGS)
+
+    def test_callers_pass_accepted_options(self):
+        for path in (NODUSCTL, MCP_SERVER, MIGRATE):
+            for command, opts, line in node_calls(ast.parse(path.read_text(encoding="utf-8")), self.nc.COMMANDS_TABLE):
+                with self.subTest(file=path.name, line=line):
+                    self.assertLessEqual(opts, self.nc.command_options(command), command)
+        init = (REPO / "node" / "init.sh").read_text(encoding="utf-8")
+        calls = re.findall(r"(?:ExecStart=|-- )/usr/local/bin/nodectl ([^\n>|&]+)", init)
+        self.assertIn("backup run --all --scheduled", [c.strip() for c in calls])
+        for call in calls:
+            name, _, opts = self.nc.parse(shlex.split(call))
+            with self.subTest(call=call):
+                self.assertIn(name, self.nc.COMMANDS_TABLE)
+                self.nc.check_options(name, opts)  # raises Fail for an option the command does not take
+
+
+class MigrateOptions(unittest.TestCase):
+    """The migration program also refuses unknown options: a typo in --keep-swarm must not remove the swarm."""
+
+    def test_unknown_option(self):
+        for argv, word in ((["uninstall", "--bundle", "/x", "--confirm", "easypanel", "--keep-swarn"], "--keep-swarn"),
+                           (["import", "--bundle", "/x", "--apply=no"], "takes no value")):
+            with self.subTest(argv=argv):
+                p = subprocess.run([sys.executable, str(MIGRATE), *argv], capture_output=True, text=True, timeout=60)
+                obj = json.loads(p.stdout.strip().splitlines()[-1])
+                self.assertEqual((p.returncode, obj["error"]["code"]), (2, "USAGE"))
+                self.assertIn(word, obj["error"]["message"])
+
+    def test_every_option_read_is_accepted(self):
+        m = load("migrate_easypanel", MIGRATE)
+        tree = ast.parse(MIGRATE.read_text(encoding="utf-8"))
+        for cmd, known in m.OPTIONS.items():
+            with self.subTest(command=cmd):
+                self.assertLessEqual(options_read(tree, f"cmd_{cmd}"), set(known.split()))
 
 
 if __name__ == "__main__":

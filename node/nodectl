@@ -5336,6 +5336,9 @@ def cmd_backup_restore(args, opts):
     only = set(opts["only"].split(",")) if isinstance(opts.get("only"), str) else None
     if opts.get("stream"):
         return backup_restore_stream(app, only, opts)
+    if opts.get("from-node"):  # never a restore from this node's own backups instead
+        raise Fail("USAGE", "--from-node works through nodusctl, which relays the backup from the other node",
+                   f"nodusctl <this node> backup restore {app} --from-node <old node> --confirm {app}", EXIT_USAGE)
     origins = backup_origins(app)
     elsewhere = (f"nodusctl backup restore … --from-node {origins[0]['node']} or backups(op='restore', from_node="
                  f"{origins[0]['node']!r})") if origins else None
@@ -7819,7 +7822,8 @@ COMMANDS_TABLE = {
                        ["app"], ["--stream", "--snapshot <id|latest>", "--host <host>", "--until <iso>"], False, False),
     "backup status":  (cmd_backup_status, "Last run per app", [], [], False, False),
     "backup restore": (cmd_backup_restore, "Restore an app from backup (overwrites volumes/database)", ["app"],
-                       ["--confirm <app>", "--snapshot <id|latest>", "--only vol1,dump", "--stream (from backup export of another node)"], True, True),
+                       ["--confirm <app>", "--snapshot <id|latest>", "--only vol1,dump", "--stream (from backup export of another node)",
+                        "--from-node <node> (with --stream: where the backup comes from)"], True, True),
     "file put":       (cmd_file_put, "Store a file (config, start script) via stdin; mounted read-only",
                        ["app", "name"], ["--mount /path", "--mode 755"], False, True),
     "file ls":        (cmd_file_ls, "Stored files", ["app"], [], False, False),
@@ -7903,7 +7907,11 @@ VALUE_FLAGS = {"confirm", "bytes", "last", "ref", "to", "type", "repo", "branch"
                "target", "keep-daily", "keep-weekly", "keep-monthly", "name", "reason", "scope", "from", "service", "user",
                "workdir", "install", "format", "length", "prefix", "as", "template", "poll", "allow-from",
                "plan", "skip-volumes", "presynced", "title", "endpoint", "from-ip", "to-ip", "minutes", "config-fp",
-               "host", "until", "from-node", "region", "for", "app", "bucket"}
+               "host", "until", "from-node", "region", "app", "bucket"}
+# accepted, but not shown by describe: internal callers and an old name
+HIDDEN_OPTIONS = {"backup run": {"scheduled"},   # the systemd timer (init.sh)
+                  "ssh-gateway": {"scope"},      # the forced command of a gateway key
+                  "env generate": {"bytes"}}     # 0.12 name of --length
 
 
 def parse(argv: list[str]) -> tuple[str, list[str], dict]:
@@ -7934,6 +7942,29 @@ def parse(argv: list[str]) -> tuple[str, list[str], dict]:
     return " ".join(positional[:1]) or "describe", positional[1:], opts
 
 
+def command_options(name: str) -> set[str]:
+    """The options a command takes: those its entry shows, the hidden ones, --async where it works."""
+    shown = {m for spec in COMMANDS_TABLE[name][3] for m in re.findall(r"--([a-z0-9][a-z0-9-]*)", spec)}
+    return shown | HIDDEN_OPTIONS.get(name, set()) | ({"async"} if name in ASYNC_COMMANDS else set())
+
+
+def check_options(name: str, opts: dict) -> None:
+    """An unknown option is USAGE before anything runs; it is never ignored (a typo must not change what happens)."""
+    known = command_options(name)
+    unknown = sorted(k for k in opts if k != "--" and k not in known)
+    specs = COMMANDS_TABLE[name][3]
+    if "async" in known and not any("--async" in spec for spec in specs):
+        specs = specs + ["--async"]
+    hint = (f"Options of `{name}`: {', '.join(specs)}" if specs else f"`{name}` takes no options") + \
+        f" (nodectl {VERSION} on this node; nodectl describe lists every command)"
+    if unknown:
+        raise Fail("USAGE", f"Unknown option{'s' if len(unknown) > 1 else ''} for `{name}`: "
+                   + ", ".join("--" + k for k in unknown), hint, EXIT_USAGE)
+    for k, v in opts.items():
+        if k != "--" and v is not True and k not in VALUE_FLAGS:  # --force=no must not mean --force
+            raise Fail("USAGE", f"--{k} takes no value (got --{k}={v})", hint, EXIT_USAGE)
+
+
 AS_CALLER = {"describe", "version", "guide", "rules show", "firewall sync"}  # read-only, or root's own job (firewall)
 
 
@@ -7962,12 +7993,14 @@ def main(argv: list[str]) -> int:
     name, args, opts = parse(argv)
     cmd_id = name.replace(" ", ".")
     try:
-        if opts.get("async") and name in ASYNC_COMMANDS:
-            return start_job(name, argv)
-        if opts.get("async"):
+        if opts.get("help") is True:  # never runs the command: its entry from describe (all commands without one)
+            entry = [c for c in COMMANDS if c["command"] == name and name != "describe"]
+            return emit("describe", {"version": VERSION, "commands": entry}) if entry else cmd_describe([], {})
+        if opts.get("async") and name not in ASYNC_COMMANDS:
             raise Fail("USAGE", f"`{name}` does not run in the background", f"--async works for: {', '.join(sorted(ASYNC_COMMANDS))}", EXIT_USAGE)
         if name in COMMANDS_TABLE:
-            return COMMANDS_TABLE[name][0](args, opts)
+            check_options(name, opts)
+            return start_job(name, argv) if opts.get("async") else COMMANDS_TABLE[name][0](args, opts)
         if name in PLANNED:
             return _planned(name)(args, opts)
         raise Fail("USAGE", f"Unknown command: {name!r}", "nodectl describe", EXIT_USAGE)

@@ -104,6 +104,45 @@ def flags(argv: list[str]) -> tuple[list[str], dict]:
     return pos, opts
 
 
+# Options of the commands nodusctl runs itself ("name=" takes a value). Everything else goes to nodectl on the node,
+# which checks its own options. `node migrate` passes its options on to the migration program, which checks them.
+OWN_OPTIONS = {
+    "node ls": "", "node rm": "", "node add": "host= user= port= email= env=",
+    "node init": "root-user= email= backup-time= allow-port= existing-host no-firewall no-ssh-hardening no-auto-updates "
+                 "ssh-banner no-ssh-banner prepare during-migration async",
+    "node update": "root-user= ssh-banner no-ssh-banner", "node job": "root-user= wait=",
+    "mcp setup": "", "skill install": "dir= claude codex",
+    "github-key": "repo=", "github connect": "repo= poll= replace-url= action poll-only",
+    "env copy": "template= force", "dns-node": "off", "dns-ensure": "dry-run",
+    "app move": "from= to= dns-wait= handoff= force keep-source-running no-presync no-dns",
+    "garage-connect": "garage= app= bucket= keep-daily= keep-weekly= keep-monthly= force allow-self",
+}
+RESTORE_FROM_OPTIONS = "from-node= snapshot= only= host= confirm="  # <node> backup restore <app> --from-node <old>
+
+
+def own_options(cmd: str, args: list[str], known: str) -> tuple[list[str], tuple[str, str] | None]:
+    """Check the options of a command nodusctl runs itself, before anything runs: an unknown option is an error,
+    never ignored. --name=value becomes --name value. Returns (args, None) or (args, (message, hint))."""
+    spec = {k.rstrip("="): k.endswith("=") for k in known.split()}  # name -> takes a value
+    hint = ("Options: " + ", ".join(f"--{k} <value>" if v else f"--{k}" for k, v in spec.items())) if spec \
+        else f"nodusctl {cmd} takes no options"
+    checked = []
+    for i, a in enumerate(args):
+        if a == "--":
+            return checked + args[i:], None
+        if a.startswith("--"):
+            name, eq, value = a[2:].partition("=")
+            if name not in spec:
+                return args, (f"Unknown option for `nodusctl {cmd}`: --{name}", hint)
+            if eq and not spec[name]:
+                return args, (f"--{name} takes no value (got {a})", hint)
+            if eq:
+                checked += [f"--{name}", value]
+                continue
+        checked.append(a)
+    return checked, None
+
+
 def ssh_base(node: dict, user: str | None = None) -> list[str]:
     # LogLevel=ERROR hides the nodectl SSH banner (meant for foreign agents) from our own JSON calls
     return ["ssh", "-p", str(node.get("port", 22)), "-o", "BatchMode=yes", "-o", "LogLevel=ERROR",
@@ -1183,6 +1222,13 @@ def main(argv: list[str]) -> int:
         return out({"ok": True, "command": "help", "data": {"version": VERSION, "usage": __doc__.strip().splitlines()}})
     if argv[0] in ("version", "--version"):
         return out({"ok": True, "command": "version", "data": {"version": VERSION}})
+    own = next((k for k in OWN_OPTIONS if argv[:len(k.split())] == k.split()), None)
+    if own:
+        n = len(own.split())
+        rest, problem = own_options(own, argv[n:], OWN_OPTIONS[own])
+        if problem:
+            return err({"garage-connect": "garage.connect"}.get(own, own.replace(" ", ".")), "USAGE", *problem, exit_code=2)
+        argv = argv[:n] + rest
     if argv[0] == "node":
         return node_cmd(argv[1:])
     if argv[0] == "mcp":
@@ -1217,8 +1263,11 @@ def main(argv: list[str]) -> int:
         return err("forward", "NOT_FOUND", f"Unknown node {target!r}", "nodusctl node ls")
     if args[:2] == ["backup", "ls"] and len(args) > 2:
         return backup_ls(target, args)
-    if args[:2] == ["backup", "restore"] and "--from-node" in args:
-        return backup_restore_from(target, args)
+    if args[:2] == ["backup", "restore"] and any(a == "--from-node" or a.startswith("--from-node=") for a in args):
+        rest, problem = own_options("<node> backup restore --from-node", args[2:], RESTORE_FROM_OPTIONS)
+        if problem:
+            return err("backup.restore", "USAGE", *problem, exit_code=2)
+        return backup_restore_from(target, args[:2] + rest)
     stdin = None if not sys.stdin.isatty() else subprocess.DEVNULL
     code, res = forward(cfg["nodes"][target], args, stdin)
     return out(res, code)

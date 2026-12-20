@@ -52,6 +52,8 @@ Let's Encrypt cannot reach the machines, so use a test CA:
 - [ ] `node add <a> --host <host-a> --email <mail>`, same for B
 - [ ] `node init <a> --async`, then `next` until done: all steps, Docker, ufw with 22/80/443, no warnings
 - [ ] `status` ok, `doctor` healthy (one warning without a link domain)
+- [ ] Unknown flags: `nodusctl <a> status --bogus` and `nodusctl app move <app> --from <a> --to <b> --plan` answer
+      `USAGE` with exit code 2, and nothing runs
 
 ### Apps, deploy, rollback
 
@@ -176,6 +178,7 @@ OrbStack on a Mac, Ubuntu 24.04.5 arm64, Docker 29.10.2, client from the packed 
 | MCP | passed; 27 tools |
 | Claude Code | passed; stopped at the removal preview and asked; after the yes in a resumed session the token was unknown, so it fetched a new preview and removed the app |
 | Codex | not tested, not installed |
+| Unknown flags (run again after the fix below) | passed: `USAGE` with exit code 2 from the node, from `nodusctl app move`, through the MCP server and through a gateway key, whose forced command still passes `--scope`; the backup timer with `--scheduled`, the Action, both moves (1.5 s downtime each) and `backup restore --from-node` ran as before |
 | Copy prompt | passed with the package installed beforehand: the agent found `nodusctl`, ran `skill install`, read `SKILL.md` and `setup.md`, then `node add`, `node init --async`, `status` and `doctor` on C; 11 turns. Shell loops and `a \|\| (b)` were refused by Claude Code's permission check, and the agent went on with single commands |
 | Registry, one-time link, Let's Encrypt | open, need a published release or a public machine |
 
@@ -183,12 +186,10 @@ Found and fixed:
 
 - `[env] generate` created the values only after the compose model was built. On the first deploy the container
   started without them, and Garage looped with "rpc_secret value is missing" until a second deploy.
-
-Found, decision open:
-
-- Unknown options are ignored. `nodusctl app move <app> --from <a> --to <b> --plan` moved the app: there is no
-  `--plan`, and `nodusctl app move` has no preview (MCP `app_move` has one). The node program does the same
-  (`status --bogus` answers ok).
+- Unknown options were ignored. `nodusctl app move <app> --from <a> --to <b> --plan` moved the app: there is no
+  `--plan`, and `nodusctl app move` has no preview (MCP `app_move` has one). The node program did the same
+  (`status --bogus` answered ok). Now `nodectl`, `nodusctl`, the Easypanel migration and the MCP server's command line
+  answer `USAGE` (exit code 2) before anything runs.
 
 Found, in the backlog (SPEC.md §17): the `<node>` hints, `doctor` after a rollback, a German message in `volume add`,
 confirmation tokens that do not survive a restart of the MCP server, a Garage example for the backup docs, and the skill's claim that `status` reports `BACKUP_NOT_CONFIGURED` on a node without apps.

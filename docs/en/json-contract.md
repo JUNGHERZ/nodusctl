@@ -109,7 +109,8 @@ You don't call them by hand: `nodusctl app move`, `nodusctl <node> backup restor
 
 ## Versioning
 
-- `describe` is the contract in machine-readable form: every command with `command`, `description`, `args`, `flags`, `destructive`, `stdin` and `available`, plus `exit_codes` and the list of `--async` commands.
+- `describe` is the contract in machine-readable form: every command with `command`, `description`, `args`, `flags`, `destructive`, `stdin` and `available`, plus `exit_codes` and the list of `--async` commands. `--help` after a command shows its entry and runs nothing.
+- A command takes only the flags its entry lists. Any other flag, or a value for a switch (`--force=no`), is `USAGE` before anything runs, never ignored. This holds for `nodusctl`'s own commands and the Easypanel migration too. When `nodusctl` is newer than a node and a flag is new, the hint names the node's version: `nodusctl node update <node>` brings the node up to date.
 - New versions add commands, flags, fields, codes and tools. They don't drop or rename them. Tests in the repository check this against the contract of the last release before 1.0 (`tests/fixtures/contract-0.12.json`): 103 commands, their flags, the error codes and the 27 MCP tools.
 - The metrics schema `nodectl.metrics/v1` gains fields; existing ones change only with a `v2`.
 - Read fields you know and ignore the others, so new fields never break your agent.
@@ -120,7 +121,7 @@ You don't call them by hand: `nodusctl app move`, `nodusctl <node> backup restor
 
 | Code | Meaning | What usually helps |
 |---|---|---|
-| `USAGE` | The call is wrong: unknown command, missing or invalid argument, `--async` where it doesn't work. Exit code `2`. | Read `hint` and `describe`, then fix the call. |
+| `USAGE` | The call is wrong: unknown command or flag, missing or invalid argument, a value for a switch, `--async` where it doesn't work. Nothing has run. Exit code `2`. | Read `hint` and `describe`, then fix the call. |
 | `NOT_FOUND` | Something named in the call doesn't exist: an app, node, job, snapshot, `.env` key, file, volume, port, container or DNS provider. | Check the name: `app ls`, `nodusctl node ls`, `job ls`, `backup ls`. |
 | `CONFLICT` | The call clashes with the current state: the app file is invalid, the name exists, another step for this app is running, a port overlaps, a different value or target is already set, or the step doesn't fit the app, such as `rollback` for a Compose app. | Read `message` and `hint`. Wait when another step runs; use `--force` only where `hint` offers it, after asking. |
 | `CONFIRM_REQUIRED` | A destructive step without its confirmation. Exit code `3`. | Ask the person, then repeat with the flag from `hint`, such as `--confirm shop`. |

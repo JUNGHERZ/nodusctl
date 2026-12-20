@@ -1954,9 +1954,25 @@ def connector_url(cfg: dict, token: str) -> str | None:
     return f"https://{host}/{token}/mcp" if host else None
 
 
+class JsonArgumentParser(argparse.ArgumentParser):
+    """A wrong call answers like every Nodus command: one JSON object with USAGE, exit code 2 (not argparse's text).
+    No abbreviations: --rotat must not mean --rotate."""
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("allow_abbrev", False)
+        super().__init__(*args, **kwargs)
+
+    def error(self, message):
+        print(json.dumps({"ok": False, "command": "mcp", "error": {
+            "code": "USAGE", "message": message,
+            "hint": "nodusctl mcp [setup | check | url [--rotate] | version | serve [--http]] [--config <file>]"}},
+            ensure_ascii=False))
+        sys.exit(2)
+
+
 def main(argv: list[str]) -> int:
     global CONF_PATH
-    ap = argparse.ArgumentParser(prog="nodectl-mcp", description="The Nodus MCP server: one connector for all nodes")
+    ap = JsonArgumentParser(prog="nodectl-mcp", description="The Nodus MCP server: one connector for all nodes")
     ap.add_argument("--config")
     sub = ap.add_subparsers(dest="cmd")
     s = sub.add_parser("serve")

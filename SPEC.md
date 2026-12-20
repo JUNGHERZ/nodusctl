@@ -200,6 +200,14 @@ say what to do.
 Input is validated strictly: app names `[a-z0-9][a-z0-9-]{0,39}`, env keys `[A-Za-z_][A-Za-z0-9_]{0,127}`, domains and
 paths against fixed patterns. A trailing newline is rejected.
 
+Flags are checked before anything runs: a command takes the flags its `COMMANDS_TABLE` entry shows (plus `--async` for
+the commands in `ASYNC_COMMANDS` and a few in `HIDDEN_OPTIONS`: `backup run --scheduled` of the systemd timer,
+`ssh-gateway --scope` of a gateway key's forced command, `env generate --bytes` as the 0.12 name of `--length`). Any other
+flag, or a value for a switch (`--force=no`), is `USAGE`; nothing after `--` is checked (`app exec`). `--help` shows the
+command's entry from `describe` and runs nothing. nodusctl checks its own commands the same way (`OWN_OPTIONS`), and so
+does `migrate-easypanel`. Tests in `tests/test_contract.py` compare the flags the code reads, and the flags nodusctl, the
+MCP server and init.sh pass, with what each command takes.
+
 ## 6. Secrets (.env)
 
 | Command | Purpose | Output |
