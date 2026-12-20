@@ -49,6 +49,7 @@ GROUP_OF = {slug: key for key, slugs in GROUPS for slug in slugs}
 T = {
     "en": {
         "locale": "en_US", "home": "/", "docs": "/docs/",
+        "og_image": "/assets/og-image.png", "og_alt": "Nodus – the server panel without the panel",
         "skip": "Skip to content", "home_label": "Nodus home", "docs_label": "Docs", "github": "GitHub",
         "quick": "Quick start", "menu_open": "Open menu", "menu_close": "Close menu",
         "dark": "Switch to dark mode", "light": "Switch to light mode", "main_nav": "Main",
@@ -66,6 +67,7 @@ T = {
     },
     "de": {
         "locale": "de_DE", "home": "/de/", "docs": "/de/docs/",
+        "og_image": "/assets/og-image.de.png", "og_alt": "Nodus – das Server-Panel ohne Panel",
         "skip": "Zum Inhalt springen", "home_label": "Nodus Startseite", "docs_label": "Doku", "github": "GitHub",
         "quick": "Schnellstart", "menu_open": "Menü öffnen", "menu_close": "Menü schließen",
         "dark": "Zum dunklen Modus wechseln", "light": "Zum hellen Modus wechseln", "main_nav": "Hauptmenü",
@@ -409,12 +411,12 @@ def head(lang: str, title: str, description: str, path: str, alt: str | None, ex
 <meta property="og:url" content="{BASE}{path}">
 <meta property="og:title" content="{esc(title)}">
 <meta property="og:description" content="{esc(description)}">
-<meta property="og:image" content="{BASE}/assets/og-image.png">
+<meta property="og:image" content="{BASE}{t['og_image']}">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Nodus – the server panel without the panel">
+<meta property="og:image:alt" content="{t['og_alt']}">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="{BASE}/assets/og-image.png">
+<meta name="twitter:image" content="{BASE}{t['og_image']}">
 {extra}</head>
 """
 
@@ -532,7 +534,8 @@ def copy_assets(out: Path) -> None:
     shutil.copy2(BRAND / "favicon" / "favicon.svg", assets / "img" / "favicon.svg")
     shutil.copy2(BRAND / "favicon" / "apple-touch-icon.png", assets / "img" / "apple-touch-icon.png")
     shutil.copy2(BRAND / "favicon" / "favicon.ico", out / "favicon.ico")
-    shutil.copy2(BRAND / "social" / "og-image.png", assets / "og-image.png")
+    for name in ("og-image.png", "og-image.de.png"):
+        shutil.copy2(BRAND / "social" / name, assets / name)
     for f in sorted((SITE / "static").iterdir()):
         shutil.copy2(f, out / f.name)
 

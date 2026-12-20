@@ -8,7 +8,7 @@ This folder is the source of the Nodus logo, colors and fonts, for the repositor
 |---|---|
 | `logo/` | Logos as SVG (text converted to paths, no font needed), plus PNGs of the main variants |
 | `favicon/` | `favicon.svg`, `favicon.ico`, PNG 16/32/48, `apple-touch-icon.png`, `icon-192/512.png`, `app-icon.svg` |
-| `social/` | `og-image.png` / `.svg` (1200 × 630) |
+| `social/` | `og-image.png` / `.svg` (English) and `og-image.de.png` / `.svg` (German), 1200 × 630, with the claim |
 | `pattern/` | `wave-divider.svg` |
 | `tokens.json` | The source: colors (light/dark), type, spacing, radii, shadows |
 | `tokens.css` | CSS variables generated from `tokens.json`, `@font-face`, type classes; dark theme via `data-theme="dark"` or the system setting |
@@ -102,6 +102,7 @@ States follow the CLI: `ok` (Petrol/Gischt), `warn` (amber), `fail` (red). Alway
 
 Example lines:
 
+- The claim: “The server panel without the panel.” / „Das Server-Panel ohne Panel.“
 - “Your servers, safely moored.” / „Deine Server, sicher vertäut.“
 - “Let your AI run the servers. Secrets never touch the model.”
 - “Backups follow the app.” / „Backups folgen der App.“
@@ -112,7 +113,7 @@ Example lines:
 - **From the surface to the deep**: light sections at the top (white, Nebel), darker as you scroll, down to Tiefsee in the footer.
 - No photos of people, no stock photos of servers, no blue-to-purple gradients. Graphics are lines, surfaces and containers.
 - Terminal blocks are the most important “image”: real commands, real JSON responses, never secrets.
-- Social image: `social/og-image.png` (1200 × 630).
+- Social images: `social/og-image.png` (English) and `social/og-image.de.png` (German), 1200 × 630, with the claim; the German pages of the website use the German one.
 
 ## Grid and shapes
 

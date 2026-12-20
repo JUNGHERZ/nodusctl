@@ -211,31 +211,37 @@ div = (f'<path d="{div_top} L{DW} {DH} L0 {DH} Z" fill="{C["tiefsee"]}"/>'
 write("pattern/wave-divider.svg", svg(DW, DH, div, "Welle", None).replace(
     'width="1440" height="96"', 'width="1440" height="96" preserveAspectRatio="none"'))
 
-# ---------- OG image ----------
+# ---------- OG images: the claim of the landing page, one image per language ----------
 OW, OH = 1200, 630
 lines = ""
 for k, (yy, amp, ln, ph, col, op, sw) in enumerate([
-    (470, 18, 520, 0.0, C["petrol"], .55, 2),
-    (500, 16, 430, 1.1, C["petrol"], .45, 2),
-    (530, 20, 610, 2.3, C["gischt"], .85, 2.5),
-    (565, 14, 380, 0.6, C["petrol_dark"], .9, 2),
-    (595, 18, 540, 1.9, C["petrol"], .35, 2),
+    (490, 18, 520, 0.0, C["petrol"], .55, 2),
+    (518, 16, 430, 1.1, C["petrol"], .45, 2),
+    (548, 20, 610, 2.3, C["gischt"], .85, 2.5),
+    (580, 14, 380, 0.6, C["petrol_dark"], .9, 2),
+    (607, 18, 540, 1.9, C["petrol"], .35, 2),
 ]):
     lines += f'<path d="{wave(OW, yy, amp, ln, ph)}" fill="none" stroke="{col}" stroke-width="{sw}" stroke-linecap="round" opacity="{op}"/>'
-ls = 0.9
-lock_w = W * ls
-og = lines
-og += (f'<g transform="translate(96 120) scale({ls})">' + mark_group(M, C["gischt"], C["boje"], 0, -y0, s)
-       + f'<path fill="{C["white"]}" transform="translate({mw + gap:.2f} {base - y0:.2f})" d="{word_d}"/></g>')
-head_d, hm = text_path(f"{FONTDIR}/manrope-latin-700.woff2", "Your servers, safely moored.", 60, -0.015)
-sub_d, sm = text_path(f"{FONTDIR}/manrope-latin-500.woff2",
-                      "Let your AI run the servers. Secrets never touch the model.", 28, 0)
-cli2_d, c2 = text_path(f"{FONTDIR}/jetbrains-mono-latin-400.woff2", "$ npx nodusctl", 24, 0)
-og += f'<path fill="{C["white"]}" transform="translate(96 330)" d="{head_d}"/>'
-og += f'<path fill="{C["nebel"]}" opacity=".85" transform="translate(96 380)" d="{sub_d}"/>'
-og += f'<path fill="{C["gischt"]}" transform="translate(96 430)" d="{cli2_d}"/>'
-write("social/og-image.svg", svg(OW, OH, og, "Nodus – Your servers, safely moored.", C["tiefsee"]))
-run("rsvg-convert", f"{OUT}/social/og-image.svg", "-o", f"{OUT}/social/og-image.png")
+ls = 0.8
+og_logo = (f'<g transform="translate(96 64) scale({ls})">' + mark_group(M, C["gischt"], C["boje"], 0, -y0, s)
+           + f'<path fill="{C["white"]}" transform="translate({mw + gap:.2f} {base - y0:.2f})" d="{word_d}"/></g>')
+OG = {  # file: (claim in two lines, as in the hero; the line below it)
+    "og-image": (["The server panel", "without the panel."],
+                 "Let your AI run the servers. Secrets never touch the model."),
+    "og-image.de": (["Das Server-Panel", "ohne Panel."],
+                    "Lass deine KI die Server betreiben. Geheimnisse berühren nie das Modell."),
+}
+og_cli, _ = text_path(f"{FONTDIR}/jetbrains-mono-latin-400.woff2", "$ npm install -g @jungherz-de/nodusctl", 24, 0)
+for name, (claim, lead) in OG.items():
+    og = lines + og_logo
+    for i, line in enumerate(claim):
+        d, _ = text_path(f"{FONTDIR}/manrope-latin-700.woff2", line, 68, -0.015)
+        og += f'<path fill="{C["white"]}" transform="translate(96 {254 + i * 80})" d="{d}"/>'
+    d, _ = text_path(f"{FONTDIR}/manrope-latin-500.woff2", lead, 28, 0)
+    og += f'<path fill="{C["nebel"]}" opacity=".85" transform="translate(96 392)" d="{d}"/>'
+    og += f'<path fill="{C["gischt"]}" transform="translate(96 438)" d="{og_cli}"/>'
+    write(f"social/{name}.svg", svg(OW, OH, og, "Nodus – " + " ".join(claim), C["tiefsee"]))
+    run("rsvg-convert", f"{OUT}/social/{name}.svg", "-o", f"{OUT}/social/{name}.png")
 
 # ---------- PNG exports of the main logos ----------
 for nm, w in [("nodus-logo", 1200), ("nodus-logo-dark", 1200), ("nodus-mark", 512), ("nodus-mark-dark", 512)]:

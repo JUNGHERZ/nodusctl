@@ -82,11 +82,21 @@ class Build(unittest.TestCase):
     def test_links_lead_somewhere(self):
         self.assertEqual(self.problems, [])
 
+    def test_social_image_per_language(self):
+        for page, image in (("index.html", "/assets/og-image.png"), ("de/index.html", "/assets/og-image.de.png"),
+                            ("docs/cli/index.html", "/assets/og-image.png"),
+                            ("de/docs/cli/index.html", "/assets/og-image.de.png")):
+            with self.subTest(page=page):
+                html = self.read(page)
+                self.assertIn(f'<meta property="og:image" content="{site.BASE}{image}">', html)
+                self.assertIn(f'<meta name="twitter:image" content="{site.BASE}{image}">', html)
+
     def test_pages_in_both_languages(self):
         for path in ("index.html", "de/index.html", "imprint/index.html", "de/impressum/index.html",
                      "privacy/index.html", "de/datenschutz/index.html", "license/index.html", "de/lizenz/index.html",
                      "404.html", "llms.txt", "sitemap.xml", "robots.txt", "CNAME", "favicon.ico",
-                     "assets/site.css", "assets/site.js", "assets/og-image.png", "assets/fonts/manrope-latin-700.woff2"):
+                     "assets/site.css", "assets/site.js", "assets/og-image.png", "assets/og-image.de.png",
+                     "assets/fonts/manrope-latin-700.woff2"):
             self.assertTrue((self.out / path).is_file(), path)
         for lang, base in (("en", "docs"), ("de", "de/docs")):
             for slug in site.ORDER:
