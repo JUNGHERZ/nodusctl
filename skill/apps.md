@@ -1,227 +1,234 @@
 # Apps
 
-Eine App = eine Datei `apps/<app>.toml` auf dem Knoten (Soll-Zustand) + Compose-Projekt `nc-<app>`, Container `nc-<app>`.
-App-Namen: `a-z`, `0-9`, `-`, max. 40 Zeichen. Alle Apps hängen im Netz `edge` und erreichen sich als `nc-<app>`.
+An app = a file `apps/<app>.toml` on the node (desired state) + Compose project `nc-<app>`, container `nc-<app>`.
+App names: `a-z`, `0-9`, `-`, at most 40 characters. Names, env keys, domains and paths are checked strictly: a
+trailing newline makes them invalid. All apps are attached to the network `edge` and reach each other as `nc-<app>`.
 
-## Typen
-| Typ | Quelle | Typisch |
+## Types
+| Type | Source | Typical use |
 |---|---|---|
-| `dockerfile` | GitHub-Repo mit Dockerfile (`[source]`) | eigene Anwendungen, Auto-Deploy |
-| `image` | fertiges Image (`image = "…"`) | Standardsoftware, übernommene Container |
-| `compose` | Compose-Datei im Repo (`[source] compose_file`) | mehrteilige Stacks; nodectl legt nur ein Override darüber |
-| `database` | `engine = "postgres:16"` (auch mysql, mariadb, mongo, redis, valkey) | Volume `data` und Pflicht-Env automatisch |
-| `proxy` | `[http] url = "http://192.168.1.10:8123"` | Domain mit SSL auf ein Gerät im LAN oder einen Dienst auf dem Host |
-| `redirect` | nur `[[redirect]]`-Blöcke | Alt-/Zweitdomains, die per 301/302 auf eine andere Domain umleiten |
+| `dockerfile` | GitHub repo with a Dockerfile (`[source]`) | your own applications, auto-deploy |
+| `image` | ready-made image (`image = "…"`) | standard software, adopted containers |
+| `compose` | Compose file in the repo (`[source] compose_file`) | multi-part stacks; nodectl only puts an override on top |
+| `database` | `engine = "postgres:16"` (also mysql, mariadb, mongo, redis, valkey) | volume `data` and required env automatically |
+| `proxy` | `[http] url = "http://192.168.1.10:8123"` | domain with SSL for a device in the LAN or a service on the host |
+| `redirect` | only `[[redirect]]` blocks | old or secondary domains that redirect to another domain with 301/302 |
 
-## App-Datei (die wichtigsten Felder)
+## App file (the most important fields)
 ```toml
 type = "dockerfile"
-command = ["npm", "start"]            # optional, ebenso entrypoint, user, working_dir
-restart = "unless-stopped"            # Standard = Autostart nach Reboot
+command = ["npm", "start"]            # optional, likewise entrypoint, user, working_dir
+restart = "unless-stopped"            # default = start automatically after a reboot
 
 [source]
-repo = "git@github.com:acme/shop.git" # privat: Lese-Schlüssel per repokey
+repo = "git@github.com:acme/shop.git" # private: read key via repokey
 branch = "main"
-path = "."                            # Build-Kontext im Repo
+path = "."                            # build context in the repo
 # dockerfile = "Dockerfile"
 
 [http]
-domain = "shop.example.com"           # oder domains = ["a.de", "www.a.de"]
-port = 3000                           # Port IM Container
+domain = "shop.example.com"           # or domains = ["example.com", "www.example.com"]
+port = 3000                           # port INSIDE the container
 # path = "/api"                       # optional PathPrefix
 
 [env]
-required = ["STRIPE_KEY"]             # zusätzlich zu .env.example im Repo
+required = ["STRIPE_KEY"]             # in addition to .env.example in the repo
 
 [[volume]]
 name = "uploads"
 mount = "/app/uploads"
 # backup = false
-# type = "bind" + source = "/srv/daten"   Host-Pfad statt Docker-Volume
+# type = "bind" + source = "/srv/data"   host path instead of a Docker volume
 # readonly = true
 
-[[port]]                              # nur für Nicht-HTTP; HTTP immer über [http]
+[[port]]                              # only for non-HTTP; HTTP always through [http]
 published = 5432
 target = 5432
-host_ip = "127.0.0.1"                 # ohne host_ip öffentlich (IPv4 und IPv6)
+host_ip = "127.0.0.1"                 # without host_ip: public (IPv4 and IPv6)
 
-[[port]]                              # Bereich, z. B. RTP für Asterisk (max. 1000 Ports)
+[[port]]                              # range, e.g. RTP for Asterisk (max. 1000 ports)
 published = "10000-10100"
 target = "10000-10100"
 protocol = "udp"
 
-[[port]]                              # nur bestimmte Absender (z. B. SIP nur vom Trunk-Anbieter)
+[[port]]                              # only certain senders (e.g. SIP only from the trunk provider)
 published = 5060
 target = 5060
 protocol = "udp"
-allow_from = ["198.51.100.0/24"]       # IPv4-Netze; Port wird dann nur über IPv4 veröffentlicht
+allow_from = ["198.51.100.0/24"]       # IPv4 networks; the port is then published over IPv4 only
 
 [resources]
 memory = "512m"
 cpus = 1.5
 
-[hooks]                               # nur bei neuer Version
-pre_deploy = ["npm run migrate"]      # mit dem NEUEN Image; Fehler → alte Version bleibt online
+[hooks]                               # only for a new version
+pre_deploy = ["npm run migrate"]      # with the NEW image; on error the old version stays online
 post_deploy = "php artisan cache:clear"
 
-[environment]                         # nicht geheime Werte; Geheimes gehört in .env
+[environment]                         # non-secret values; secrets belong in .env
 TZ = "Europe/Berlin"
 
 [backup]
-exclude = ["/data/backup"]            # Ordner in Volumes, die nicht gesichert werden (z. B. eigene Backups der App)
-dump = "mongo"                        # nur bei Datenbank IM App-Container: mongo | postgres | mysql | mariadb
-# data_dir = "/data/db"               # Rohdateien der Datenbank (Standard je Engine) – werden nicht kopiert
-# port = 27017; user = "…"; password_env = "DB_PASSWORD"; uri_env = "MONGODB_URI"   Zugang (Werte aus der .env)
-# tools_image = "mongo:8"             # Werkzeug-Image (Standard: mongo:8, postgres:17, mysql:8.4, mariadb:11)
-# service = "db"                      # bei Compose: Dienst mit der Datenbank
-# keep_raw = true                     # Rohdateien zusätzlich sichern
+exclude = ["/data/backup"]            # folders in volumes that are not backed up (e.g. the app's own backups)
+dump = "mongo"                        # only for a database INSIDE the app container: mongo | postgres | mysql | mariadb
+# data_dir = "/data/db"               # raw files of the database (default per engine) – not copied
+# port = 27017; user = "…"; password_env = "DB_PASSWORD"; uri_env = "MONGODB_URI"   access (values from the .env)
+# tools_image = "mongo:8"             # tool image (default: mongo:8, postgres:17, mysql:8.4, mariadb:11)
+# service = "db"                      # for Compose: the service with the database
+# keep_raw = true                     # also back up the raw files
 ```
-Weitere Docker-Optionen werden durchgereicht: `container_name`, `network_mode` (`host` → Domain wird über
-`host.docker.internal:<port>` geroutet), `networks`, `devices`, `privileged`, `cap_add`/`cap_drop`, `extra_hosts`,
-`shm_size`, `sysctls`, `tmpfs`, `group_add`, `hostname`, `init`, `dns`, `healthcheck`, `[watchdog] enabled = false`.
-Unbekannte Felder in `[[volume]]` werden abgelehnt. Keine Geheimnisse in die App-Datei.
+More Docker options are passed through: `container_name`, `network_mode` (`host` → the domain is routed to
+`host.docker.internal:<port>`), `networks`, `devices`, `privileged`, `cap_add`/`cap_drop`, `security_opt`,
+`extra_hosts`, `shm_size`, `sysctls`, `tmpfs`, `ulimits`, `group_add`, `hostname`, `init`, `dns`, `stop_signal`,
+`stop_grace_period`, `healthcheck`, `[watchdog] enabled = false`.
+Unknown fields in `[[volume]]` are rejected. No secrets in the app file.
 
-## Neue App aus GitHub
-1. App-Namen aus dem Repo ableiten, Domain und internen Port klären (Dockerfile `EXPOSE`, README).
-2. Datei anlegen: `app_define` bzw. `nctl <k> app add <app> --stdin < app.toml` (oder kurz
+## New app from GitHub
+1. Derive the app name from the repo; clarify the domain and the internal port (Dockerfile `EXPOSE`, README).
+2. Create the file: `app_define` or `nodusctl <node> app add <app> --stdin < app.toml` (or short:
    `app add <app> --type dockerfile --repo … --domain … --port …`).
-3. Privates Repo: `github_deploy` bzw. `repokey <app>` → öffentlichen Schlüssel dem Menschen geben:
-   GitHub → Repo → Settings → Deploy keys, **ohne** Schreibrecht.
-4. `.env`: `env check` → fehlende Werte erzeugen oder per Link eintragen lassen (`secrets.md`).
-5. `plan` zeigen, dann `deploy`. Erfolg: `status`, bei Problemen `logs --tail 100`.
-6. DNS-Hinweis für die Domain geben.
+3. Private repo: `github_deploy` or `repokey <app>` → give the public key to the user:
+   GitHub → repo → Settings → Deploy keys, **without** write access.
+4. `.env`: `env check` → generate missing values or have them entered through a link (`secrets.md`).
+5. Show `plan`, then `deploy`. Success: `status`; if there are problems, `logs --tail 100`.
+6. Give the DNS hint for the domain.
 
-**Commit und Bauzeit in der App:** `[deploy] ref_env = true` setzt bei jedem Container `GIT_SHA` (deployter Commit)
-und `DEPLOY_TIMESTAMP` (Bauzeit des Images); andere Namen: `ref_env = { ref = "APP_VERSION", time = "BUILT_AT" }`.
-Als Build-Argument steht `GIT_SHA` ohnehin zur Verfügung.
+**Commit and build time in the app:** `[deploy] ref_env = true` sets `GIT_SHA` (deployed commit) and
+`DEPLOY_TIMESTAMP` (build time of the image) in every container; other names:
+`ref_env = { ref = "APP_VERSION", time = "BUILT_AT" }`. `GIT_SHA` is available as a build argument anyway.
 
-## Auto-Deploy bei Push
-Standard ist der **Webhook mit Nachschauen als Netz**:
-- Lokal mit `gh` (auf dem Rechner des Menschen installiert und angemeldet) geht alles in einem Schritt:
-  `nctl github connect <knoten> <app>` trägt den Lese-Schlüssel ein, schaltet den Webhook ein und legt ihn bei
-  GitHub an. Das Secret geht dabei nur Knoten → nctl → gh, nie in den Chat.
-- Ohne gh: `hook enable <app>` (MCP `app_webhook(op="enable")`), dann `hook link <app>` (MCP `op="link"`) → der Mensch
-  sieht URL und Secret einmal im Browser und trägt sie unter Settings → Webhooks ein (application/json, push).
-- `hook show <app>`: URL, Branch, letzte Zustellungen (Ping 200 = angekommen), letzter automatischer Deploy.
-- **Webhook-URL:** Apps mit Domain bekommen `https://<app-domain>/.well-known/nodectl-hook/<app>` – Traefik leitet nur
-  diesen Pfad an den Webhook-Empfänger, die App sieht ihn nie; nach `app move` folgt die URL der DNS-Umstellung.
-  Apps ohne Domain: `https://<link_domain>/hook/<app>` (an den Knoten gebunden). Die Knoten-URL bleibt für ältere
-  Webhooks gültig; `nctl github connect <knoten> <app>` stellt einen vorhandenen Webhook auf die neue URL um.
-- Der Knoten schaut zusätzlich alle 15 min nach (`[deploy] poll_minutes`), falls ein Webhook verloren ging.
-  Nur Nachschauen ohne Webhook: `hook enable <app> --poll-only` (Standard alle 2 min; braucht nur den Lese-Schlüssel).
-- Fehlgeschlagener Build: alte Version läuft weiter, derselbe Commit wird nicht endlos neu versucht (nächster Push
-  oder `deploy <app>`). Laufender Deploy: der Webhook wartet und läuft danach.
-- Andere CI: `POST <url>` mit `Authorization: Bearer <secret>`, optional JSON `{"ref": "<sha>"}`.
-- Alternative mit Tests vor dem Deploy: GitHub Action (`nctl github-key <knoten> <app> --repo owner/name` +
-  `github/deploy.yml`); der Schlüssel darf auf dem Knoten nur `deploy <app>` auslösen.
+## Auto-deploy on push
+The default is the **webhook with polling as a safety net**:
+- Locally with `gh` (installed and logged in on the user's computer), everything happens in one step:
+  `nodusctl github connect <node> <app>` registers the read key, turns on the webhook and creates it on
+  GitHub. The secret only travels node → nodusctl → gh, never into the chat.
+- Without gh: `hook enable <app>` (MCP `app_webhook(op="enable")`), then `hook link <app>` (MCP `op="link"`) → the
+  user sees the URL and secret once in the browser and enters them under Settings → Webhooks (application/json, push).
+- `hook show <app>`: URL, branch, latest deliveries (ping 200 = arrived), last automatic deploy.
+- **Webhook URL:** apps with a domain get `https://<app-domain>/.well-known/nodectl-hook/<app>` – Traefik routes only
+  this path to the webhook receiver, the app never sees it; after `app move` the URL follows the DNS switch.
+  Apps without a domain: `https://<link_domain>/hook/<app>` (bound to the node). The node URL stays valid for older
+  webhooks; `nodusctl github connect <node> <app>` switches an existing webhook to the new URL.
+- The node also polls every 15 min (`[deploy] poll_minutes`) in case a webhook got lost.
+  Polling only, without a webhook: `hook enable <app> --poll-only` (default every 2 min; needs only the read key).
+- Failed build: the old version keeps running, and the same commit isn't retried endlessly (next push or
+  `deploy <app>`). A deploy is already running: the webhook waits and runs afterwards.
+- Other CI: `POST <url>` with `Authorization: Bearer <secret>`, optional JSON `{"ref": "<sha>"}`.
+- Alternative with tests before the deploy: GitHub Action (`nodusctl github-key <node> <app> --repo owner/name` +
+  `github/deploy.yml`); on the node, the key may only trigger `deploy <app>`.
 
-App-Datei-Einträge dazu (auf dem Knoten, nie aus dem Repo):
+App file entries for this (on the node, never from the repo):
 ```toml
 [deploy]
-trigger = "webhook"     # oder "poll" bzw. "manual" (Standard)
-poll_minutes = 15       # Netz unter dem Webhook; 0 = aus
+trigger = "webhook"     # or "poll" or "manual" (default)
+poll_minutes = 15       # safety net under the webhook; 0 = off
 ```
 
-## App-Datei im Repo (`nodectl.toml`)
-Was die App braucht, kann im Repo liegen; wo sie läuft, steht auf dem Knoten. Auf dem Knoten:
+## App file in the repo (`nodectl.toml`)
+What the app needs can live in the repo; where it runs is decided on the node. On the node:
 ```toml
 [source]
 repo = "git@github.com:acme/shop.git"
 branch = "main"
-app_file = "nodectl.toml"            # relativ zu [source].path
+app_file = "nodectl.toml"            # relative to [source].path
 [http]
 domains = ["shop.example.com"]
 ```
-Im Repo z. B. `[http] port`, `[[port]]`, `[[volume]]`, `[env]`, `[hooks]`, `[environment]`, `[resources]`, `[deploy] ref_env`.
-- Der Knoten gewinnt bei gleichen Schlüsseln. Nie aus dem Repo: `name`, `type`, `[source]`, Domains, Aliase,
-  Umleitungen, `trigger`/`poll_minutes` (stehen in `app show` → `_repo.ignored`).
-- `[env]` im Repo: `required = […]`, `ask = […]` (Mensch per Link), `generate = { KEY = "hex:32" }` (nodectl erzeugt
-  fehlende Werte beim Deploy selbst; Formate `base64url`, `base64`, `hex`, `alnum`, `uuid`, auch
-  `{ format = "alnum", length = 40, prefix = "sk_" }`), `from_example = false` (`.env.example` nicht als Pflicht).
-- **Heikles nur nach Freigabe:** `[[port]]`, Host-Ordner (`type = "bind"`), `privileged`, `cap_add`, `devices`,
-  `security_opt`, `sysctls`, `network_mode`. Kommt so etwas neu oder geändert mit einem Push, bricht der Deploy mit
-  `APPROVAL_REQUIRED` ab, die alte Version läuft weiter. Dem Menschen zeigen (`app approve <app>` = Vorschau), nach
-  seinem OK `app approve <app> --confirm <app>` (MCP `app_repo_approve`) – das startet den Deploy.
-- `plan` zeigt unter `repo_file`, was aus dem Repo kommt und was auf Freigabe wartet.
-- Aus dem Dockerfile allein lässt sich das nicht ableiten: `EXPOSE` sagt nicht, welcher Port die Weboberfläche ist oder
-  welcher öffentlich auf welchem Host-Port liegen soll; Domain, Sicherung und Pflicht-Variablen stehen dort nicht.
+In the repo, e.g. `[http] port`, `[[port]]`, `[[volume]]`, `[env]`, `[hooks]`, `[environment]`, `[resources]`,
+`[deploy] ref_env`.
+- For the same keys, the node wins. Never from the repo: `name`, `type`, `[source]`, domains, aliases, redirects,
+  `trigger`/`poll_minutes` (they show up in `app show` → `_repo.ignored`).
+- `[env]` in the repo: `required = […]`, `ask = […]` (the user, through a link), `generate = { KEY = "hex:32" }`
+  (nodectl generates missing values itself during the deploy; formats `base64url`, `base64`, `hex`, `alnum`, `uuid`,
+  also `{ format = "alnum", length = 40, prefix = "sk_" }`), `from_example = false` (`.env.example` doesn't count as
+  required).
+- **Sensitive parts only after approval:** `[[port]]`, host folders (`type = "bind"`), `privileged`, `cap_add`,
+  `devices`, `security_opt`, `sysctls`, `network_mode`. If something like this arrives new or changed with a push, the
+  deploy stops with `APPROVAL_REQUIRED` and the old version keeps running. Show it to the user
+  (`app approve <app>` = preview); after their OK, `app approve <app> --confirm <app>` (MCP `app_repo_approve`) –
+  this starts the deploy.
+- `plan` shows under `repo_file` what comes from the repo and what is waiting for approval.
+- This can't be derived from the Dockerfile alone: `EXPOSE` doesn't say which port is the web interface or which one
+  should be public on which host port; domain, backup and required variables aren't in there.
 
-## Ports, Bereiche, Absender-Listen
-- `port add <app> 10000-10100:10000-10100/udp`, mit Absender-Liste `port add <app> 5060:5060/udp --allow-from 198.51.100.0/24`.
-- `allow_from` setzt nodectl als iptables-Regel in `DOCKER-USER` (Root-Dienst `nodectl-firewall`, nach jeder Änderung,
-  beim Booten und alle 5 min). Docker umgeht ufw – das hier wirkt trotzdem. `firewall show` zeigt Soll und Ist;
-  `doctor` meldet, wenn die Regeln fehlen. Nur IPv4: solche Ports werden nicht über IPv6 veröffentlicht.
-- Telefonie (Asterisk): SIP 5060/udp + RTP-Bereich 1:1 veröffentlichen, `PUBLIC_IP` in der App setzen. Absender-IP bleibt
-  erhalten (anders als im Swarm-Ingress), RTP funktioniert.
+## Ports, ranges, sender lists
+- `port add <app> 10000-10100:10000-10100/udp`, with a sender list
+  `port add <app> 5060:5060/udp --allow-from 198.51.100.0/24`.
+- nodectl sets `allow_from` as an iptables rule in `DOCKER-USER` (root service `nodectl-firewall`, after every change,
+  at boot and every 5 min). Docker bypasses ufw – this works anyway. `firewall show` shows desired and actual state;
+  `doctor` reports when the rules are missing. IPv4 only: such ports are not published over IPv6.
+- Telephony (Asterisk): publish SIP 5060/udp + the RTP range 1:1, set `PUBLIC_IP` in the app. The sender IP is kept
+  (unlike with the Swarm ingress), RTP works.
 
-## Ändern, neu starten, zurück
-- Datei ersetzen (`app_define(replace=true)` / `app add --stdin --force`) oder gezielt `volume add`, `port add`,
-  `file put` → `plan` → `apply`. `.env`-Änderungen brauchen ebenfalls `apply`.
-- `deploy` holt immer den neuesten Stand (oder `--ref <sha|branch|tag>`); `apply` baut nur, wenn kein Image existiert.
-- Neustart: `apply --force-recreate` (MCP: `action="restart"`).
-- Zurück: `rollback` (vorheriges Image) oder `--to <sha>`; das nächste `deploy` hebt den Pin auf.
-- Absichtlich stoppen: `app stop <app> --reason "…"` – doctor und Watchdog lassen die App dann in Ruhe. `app start`.
-- Entfernen: `app remove --confirm <app>`; Volumes bleiben, außer `--purge-volumes` (vorher Backup anbieten).
+## Change, restart, roll back
+- Replace the file (`app_define(replace=true)` / `app add --stdin --force`) or change it in a targeted way with
+  `volume add`, `port add`, `file put` → `plan` → `apply`. `.env` changes also need `apply`.
+- `deploy` always fetches the latest state (or `--ref <sha|branch|tag>`); `apply` builds only if no image exists.
+- Restart: `apply --force-recreate` (MCP: `action="restart"`).
+- Back: `rollback` (previous image) or `--to <sha>`; the next `deploy` lifts the pin.
+- Stop on purpose: `app stop <app> --reason "…"` – doctor and watchdog then leave the app alone. `app start`.
+- Remove: `app remove --confirm <app>`; volumes stay unless `--purge-volumes` (offer a backup first).
 
-## Startskripte und Konfigdateien
-`file put <app> <name> --mount /pfad [--mode 755]` (Inhalt per stdin) bindet die Datei schreibgeschützt ein.
-Eigenes Startskript: `entrypoint = ["/nodectl/start.sh"]` – das CMD des Images bleibt automatisch erhalten.
-`$VAR` in `command`/`entrypoint` wird für Compose maskiert und erst im Container ausgewertet.
+## Start scripts and config files
+`file put <app> <name> --mount /path [--mode 755]` (content via stdin) mounts the file read-only.
+Your own start script: `entrypoint = ["/nodectl/start.sh"]` – the image's CMD is kept automatically.
+`$VAR` in `command`/`entrypoint` is escaped for Compose and only evaluated inside the container.
 
-## Befehle und Skripte im Container
-Für Migrationen, Einrichtungs- und Analyseskripte – statt `docker exec`:
+## Commands and scripts in a container
+For migrations, setup and analysis scripts – instead of `docker exec`:
 - `app exec <app> --confirm <app> -- php artisan migrate --force` (MCP: `app_exec(command=[…])`).
-- Skript: `printf '…' | nctl <k> app exec <app> --confirm <app> --stdin -- sh -s` (MCP: `app_exec(script="…")`).
-- Compose-Apps: `--service <dienst>`; außerdem `--user`, `--workdir`, `--timeout` (Standard 120 s, max. 3600).
-- App startet nicht (Absturzschleife, fehlende Migration): `--oneoff` startet einen Einmal-Container aus dem Image mit
-  Env, Volumes und Netz der App, ohne Traefik-Verkehr; danach wird er entfernt.
-- Lange Befehle mit `--async` (MCP automatisch ab 150 s) → Job.
-- Ausgabe: `exit_code`, `stdout`, `stderr` (je die letzten 60 000 Zeichen). Werte aus der .env der App werden durch
-  `[env:KEY]` ersetzt (`OUTPUT_REDACTED`); ein Exit-Code ≠ 0 ist kein Fehler des Werkzeugs (`NONZERO_EXIT`).
-- Jeder Aufruf steht im Audit-Log (Befehl, Exit-Code – keine Ausgabe). Deshalb keine Geheimnisse in den Befehl schreiben.
-- Über den Konnektor: Vorschau → OK → `confirm_token`. Erlaubt der Mensch ausdrücklich mehrere Befehle, beim
-  bestätigten Aufruf `grant_minutes` (max. 60) setzen; die Freigabe gilt nur für diese App.
+- Script: `printf '…' | nodusctl <node> app exec <app> --confirm <app> --stdin -- sh -s` (MCP: `app_exec(script="…")`).
+- Compose apps: `--service <service>`; also `--user`, `--workdir`, `--timeout` (default 120 s, max. 3600).
+- The app doesn't start (crash loop, missing migration): `--oneoff` starts a one-off container from the image with
+  the app's env, volumes and network, without Traefik traffic; it is removed afterwards.
+- Long commands with `--async` (MCP: automatically above 150 s) → job.
+- Output: `exit_code`, `stdout`, `stderr` (the last 60,000 characters of each). Values from the app's .env are
+  replaced by `[env:KEY]` (`OUTPUT_REDACTED`); an exit code ≠ 0 is not an error of the tool (`NONZERO_EXIT`).
+- Every call goes into the audit log (command, exit code – no output). So don't write secrets into the command.
+- Through the connector: preview → OK → `confirm_token`. If the user explicitly allows several commands, set
+  `grant_minutes` (max. 60) on the confirmed call; the approval applies to this app only.
 
-## Umleitungen (301/302)
-- `www` auf die Hauptdomain: in `[http]` einfach `redirect_www = true`.
-- Weitere Domains (Alt-Domains, Tippfehler-Domains, andere Endung) – in der App, deren Domain das Ziel ist:
+## Redirects (301/302)
+- `www` to the main domain: in `[http]` simply `redirect_www = true`.
+- More domains (old domains, typo domains, another TLD) – in the app whose domain is the target:
   ```toml
   [[redirect]]
-  from = ["alt-shop.de", "www.alt-shop.de"]
-  to = "https://shop.example.com"   # Pfad und Parameter werden angehängt
-  # permanent = false               # 302 statt 301
-  # keep_path = false               # immer auf die Startseite
+  from = ["old-shop.example.net", "www.old-shop.example.net"]
+  to = "https://shop.example.com"   # path and parameters are appended
+  # permanent = false               # 302 instead of 301
+  # keep_path = false               # always to the home page
   ```
-- Domains, die nur umleiten (kein Container): eigene App `type = "redirect"` mit `[[redirect]]`-Blöcken
-  (kurz: `app add alt --type redirect --from a.de,www.a.de --to https://b.de`).
-- Umleitungen ändern startet keinen Container neu; `plan` zeigt `update_redirects`. Zertifikate holt Traefik für jede
-  Quelldomain (DNS muss auf den Knoten zeigen; `doctor` prüft das). Beim Umzug wandern sie mit der App.
+- Domains that only redirect (no container): an app of their own, `type = "redirect"`, with `[[redirect]]` blocks
+  (short: `app add old --type redirect --from example.net,www.example.net --to https://example.com`).
+- Changing redirects restarts no container; `plan` shows `update_redirects`. Traefik gets certificates for every
+  source domain (DNS must point to the node; `doctor` checks this). On a move they go along with the app.
 
-## Umbenennen
-`app rename <alt> <neu> --confirm <alt>` (MCP: `app_rename`, zwei Schritte): Konfiguration, .env, Dateien, Status,
-Quellcode, Repo-/Deploy-Schlüssel und Routen ziehen mit; Docker-Volumes bleiben unter ihrem alten Namen
-(`docker_name`, keine Kopie), der alte Hostname `nc-<alt>` bleibt als Alias, damit `DATABASE_URL` & Co. weiter
-funktionieren. Kurze Unterbrechung; schlägt der Start fehl, wird automatisch der alte Stand wiederhergestellt.
-Compose-Apps behalten ihren Projektnamen. Alte Backups bleiben unter `app:<alt>` abrufbar (`backup ls <alt>`).
-Nur den Containernamen ändern (z. B. übernommene Container): `container_name` in der App-Datei, dann `apply`.
+## Renaming
+`app rename <old> <new> --confirm <old>` (MCP: `app_rename`, two steps): configuration, .env, files, state,
+source code, repo/deploy keys and routes move along; Docker volumes keep their old names (`docker_name`, no copy),
+and the old hostname `nc-<old>` stays as an alias so that `DATABASE_URL` and the like keep working. Short
+interruption; if the start fails, the old state is restored automatically.
+Compose apps keep their project name. Old backups stay available under `app:<old>` (`backup ls <old>`).
+To change only the container name (e.g. for adopted containers): `container_name` in the app file, then `apply`.
 
-## Proxy-Apps
+## Proxy apps
 `app add <name> --type proxy --domain home.example.com --url http://192.168.1.10:8123`
-(Dienst auf demselben Host: `http://host.docker.internal:<port>`; selbstsigniertes https-Ziel: `tls_skip_verify = true`).
-`status`/`doctor` prüfen, ob das Ziel antwortet.
+(service on the same host: `http://host.docker.internal:<port>`; self-signed https target: `tls_skip_verify = true`).
+`status`/`doctor` check whether the target answers.
 
-## Vorhandene Container übernehmen
+## Adopting existing containers
 1. `status --containers` → `unmanaged_containers`.
-2. `app adopt <container>` (Vorschau): App-Datei, Ports, Geräte, privileged, Volumes. Mit dem Menschen durchgehen:
-   öffentliche Ports? Verweise anderer Container auf den Namen? (Name bleibt gleich, die interne IP ändert sich.)
-3. Mit OK: `--confirm <app>` – kurzer Neustart; der alte Container bleibt als `<name>-pre-nodectl` gestoppt liegen,
-   bei Fehlern (auch Absturzschleifen) automatischer Rückfall (`ADOPT_FAILED`). Env-Variablen wandern in `.env`.
-4. Nach 1–2 Tagen ohne Probleme: `app adopt-cleanup <app> --confirm <app>`.
+2. `app adopt <container>` (preview): app file, ports, devices, privileged, volumes. Go through it with the user:
+   public ports? Do other containers refer to the name? (The name stays the same, the internal IP changes.)
+3. With OK: `--confirm <app>` – short restart; the old container is kept, stopped, as `<name>-pre-nodectl`;
+   on errors (crash loops included) automatic rollback (`ADOPT_FAILED`). Env variables move into `.env`.
+4. After 1–2 days without problems: `app adopt-cleanup <app> --confirm <app>`.
 
-Bewährt: Home Assistant mit `network_mode = "host"` und Geräten (`/dev/ttyACM0`) läuft nach der Übernahme in
-Sekunden wieder; IPv6-Portbindungen bleiben erhalten.
+Proven in practice: Home Assistant with `network_mode = "host"` and devices (`/dev/ttyACM0`) runs again within
+seconds after the adoption; IPv6 port bindings are kept.
 
 ## Updates
-`app outdated` vergleicht Digests und sucht neuere Versions-Tags (Docker Hub, ghcr, lscr, …).
-`update` normal anbieten, `major_available` nur mit Hinweis auf Änderungen/Datenmigration.
-Ausführen: `app update <app> [--tag <version>]` – sichert vorher (falls Backup-Ziel), startet neu, Rückweg per `rollback`.
+`app outdated` compares digests and looks for newer version tags (Docker Hub, ghcr, lscr, …).
+Offer `update` normally; offer `major_available` only with a note about changes and data migration.
+Run it: `app update <app> [--tag <version>]` – backs up first (if there is a backup target), restarts; the way back
+is `rollback`.

@@ -1,143 +1,148 @@
-# Backup, Wiederherstellung, Umzug
+# Backup, restore, move
 
-## Backup-Ziel (einmal pro Knoten) – Zugangsdaten nie durch den Chat
-| Typ | Beispiel | Versionen | verschlüsselt |
+## Backup target (once per node) – credentials never through the chat
+| Type | Example | Versions | Encrypted |
 |---|---|---|---|
-| `s3` | `--repository s3:https://s3.eu-central-1.amazonaws.com/bucket/knoten1` | ja (restic) | ja |
-| `sftp` | `--repository sftp:u123@u123.your-storagebox.de:/backups/knoten1 --port 23` | ja (restic) | ja |
-| `local` | `--repository local:/mnt/backup/restic` | ja (restic) | ja |
-| `rsync` | `--target u123@host:/backups --port 23` | nur letzter Stand | nein (.env nur mit `--include-env`) |
+| `s3` | `--repository s3:https://s3.eu-central-1.amazonaws.com/bucket/node-1` | yes (restic) | yes |
+| `sftp` | `--repository sftp:u123@u123.your-storagebox.de:/backups/node-1 --port 23` | yes (restic) | yes |
+| `local` | `--repository local:/mnt/backup/restic` | yes (restic) | yes |
+| `rsync` | `--target u123@host:/backups --port 23` | latest state only | no (.env only with `--include-env`) |
 
-**Garage (eigener S3-Speicher im Verbund) – bevorzugt, wenn vorhanden.** Garage läuft als ganz normale App
-(Image `dxflrs/garage`, S3-API über Traefik, z. B. `s3.example.com`, Admin-Token als `GARAGE_ADMIN_TOKEN` in ihrer
-`.env`). Nicht jeder Knoten braucht eine Garage – ein Knoten wird nur **angebunden**:
-- MCP: `backup_target(node="<knoten>", op="garage_connect", garage_node="<garage-knoten>")`;
-  nctl: `nctl garage-connect <knoten> --garage <garage-knoten>`.
-- Legt auf der Garage den Bucket `nodectl-<knoten>` und einen Schlüssel **nur für diesen Bucket** an (Admin-API,
-  `garage grant`), schickt den Schlüssel per Pipe direkt in `backup target set --stdin` des Knotens (niemand sieht
-  ihn), legt das restic-Repository an (`backup target test`) und gibt bei neuem Passwort einen Einmal-Link zurück
-  (`password_link`) → dem Menschen geben, er legt das Passwort im Passwortmanager ab.
-- Ein Knoten wird **nicht** an die Garage auf sich selbst angebunden (fällt er aus, wären die Backups mit weg);
-  dafür eine zweite Garage an einem anderen Ort (z. B. auf einem Server an einem zweiten Standort) nutzen. Nur bewusst: `allow_self` / `--allow-self`.
-- Erneut ausführen ist harmlos (gleicher Bucket, gleicher Schlüssel). Ein anderes vorhandenes Ziel wird nur nach
-  Bestätigung ersetzt; die alten Backups bleiben dort liegen. Stand der Garage: `backup_target(op="garage_info")`
-  bzw. `nctl <garage-knoten> garage info`.
-- Garage kennt keine Objekt-Versionierung: Schutz entsteht durch die Trennung (jeder Knoten sieht nur seinen Bucket).
-- Vorhandenen Bucket nutzen statt `nodectl-<knoten>`: `bucket=` bzw. `--bucket`. Knoten abbinden (Schlüssel löschen):
-  `nctl <garage-knoten> garage revoke <knoten> --confirm <knoten> [--delete-bucket]` (Garage löscht nur leere Buckets).
+**Garage (your own S3 store in the fleet) – preferred if there is one.** Garage runs as a completely normal app
+(image `dxflrs/garage`, S3 API through Traefik, e.g. `s3.example.com`, admin token as `GARAGE_ADMIN_TOKEN` in its
+`.env`). Not every node needs a Garage – a node is only **connected** to one:
+- MCP: `backup_target(node="<node>", op="garage_connect", garage_node="<garage-node>")`;
+  nodusctl: `nodusctl garage-connect <node> --garage <garage-node>`.
+- This creates the bucket `nodectl-<node>` on the Garage and a key **for this bucket only** (admin API,
+  `garage grant`), sends the key through a pipe straight into `backup target set --stdin` on the node (nobody sees
+  it), creates the restic repository (`backup target test`) and, if a new password was generated, returns a one-time
+  link (`password_link`) → give it to the user, who stores the password in their password manager.
+- A node is **not** connected to the Garage on itself (if the node fails, the backups would be gone too); use a second
+  Garage in another place for it (e.g. on a server at a second site). Only deliberately: `allow_self` / `--allow-self`.
+- Running it again is harmless (same bucket, same key). Another existing target is replaced only after confirmation;
+  the old backups stay there. State of the Garage: `backup_target(op="garage_info")`
+  or `nodusctl <garage-node> garage info`.
+- Garage has no object versioning: the protection comes from the separation (each node sees only its own bucket).
+- Use an existing bucket instead of `nodectl-<node>`: `bucket=` or `--bucket`. Disconnect a node (delete its key):
+  `nodusctl <garage-node> garage revoke <node> --confirm <node> [--delete-bucket]` (Garage deletes only empty buckets).
 
-**Anderer S3-Anbieter:** `backup_target(op="link", type="s3", repository="s3:https://…/bucket")` bzw.
-`nctl <k> backup target link --type s3 --repository …` → Einmal-Link, der Mensch trägt Access Key, Secret und ggf.
-Region ein. Danach `op="test"` und `op="password_link"`.
-**SFTP/local/rsync:** `backup_target(op="set", type="sftp", repository=…, port=23)` bzw. `backup target set …` – keine
-Geheimnisse; den ausgegebenen `public_key` beim Ziel eintragen lassen (Hetzner Storage Box: authorized_keys), dann `test`.
-**Passwort:** `backup password-link` (MCP `op="password_link"`) zeigt das restic-Passwort einmal – ohne es sind die
-Sicherungen bei Verlust des Knotens wertlos. Im Terminal geht weiter `backup password --reveal --confirm backup`.
-Per Pipe geht auch: `printf 'AWS_ACCESS_KEY_ID=…\nAWS_SECRET_ACCESS_KEY=…\n' | nctl <k> backup target set … --stdin`.
+**Another S3 provider:** `backup_target(op="link", type="s3", repository="s3:https://…/bucket")` or
+`nodusctl <node> backup target link --type s3 --repository …` → one-time link; the user enters the access key, the
+secret and, if needed, the region. Then `op="test"` and `op="password_link"`.
+**SFTP/local/rsync:** `backup_target(op="set", type="sftp", repository=…, port=23)` or `backup target set …` – no
+secrets; have the printed `public_key` added at the target (Hetzner Storage Box: authorized_keys), then `test`.
+**Password:** `backup password-link` (MCP `op="password_link"`) shows the restic password once – without it the
+backups are worthless if the node is lost. In the terminal, `backup password --reveal --confirm backup` still works.
+The user can also pipe credentials in their own terminal:
+`printf 'AWS_ACCESS_KEY_ID=…\nAWS_SECRET_ACCESS_KEY=…\n' | nodusctl <node> backup target set … --stdin`.
 
-Retention: `--keep-daily 7 --keep-weekly 4 --keep-monthly 6`. Timer täglich (`init.sh --backup-time`).
+Retention: `--keep-daily 7 --keep-weekly 4 --keep-monthly 6`. The timer runs daily (`--backup-time` at `node init`).
 
-## Sichern
-- `backup run <app>` / `--all` (MCP: `backups(op="run")`), je App ein Snapshot: App-Datei, `.env`, Dateien, Volumes mit
-  `backup = true`, Datenbanken als Dump (`pg_dumpall`, `mysqldump`/`mariadb-dump`, `mongodump`, Redis `SAVE`).
-- Vor riskanten Schritten anbieten: Datenbank-Update, `volume rm --purge`, `app remove --purge-volumes`, Migration.
-- `status` warnt mit `BACKUP_NOT_CONFIGURED`, `BACKUP_NEVER`, `BACKUP_STALE` (> 26 h), `BACKUP_FAILED`.
-- Gestoppte Datenbank: kein Dump möglich – die Volume-Dateien werden roh gesichert (bei gestoppter DB konsistent).
-- **Datenbank im App-Container** (z. B. mongod im eigenen Image, `MONGODB_URI=mongodb://127.0.0.1…`): Typ `database`
-  erkennt nodectl am Image (postgres, mysql, mariadb, mongo, redis, valkey) – eine eingebaute Datenbank nicht. Dann in
-  die App-Datei `[backup] dump = "mongo"` (oder postgres/mysql/mariadb, Felder siehe `apps.md`). Vor jeder Sicherung
-  läuft kurz ein Werkzeug-Container im Netz des App-Containers (127.0.0.1 dort) und macht den Dump; die Rohdateien
-  (`data_dir`, Standard z. B. `/data/db`) werden ausgelassen (`dump.raw_skipped`). Wiederherstellen: Volumes zurück,
-  App startet mit leerem Datenbank-Ordner, Dump wird eingespielt (`mongorestore --drop`, `psql`, `mysql`).
-  `--only <volume>` ohne `dump` lässt die Datenbank unberührt. Läuft die App nicht, wird roh gesichert. Umzüge
-  kopieren weiter die Rohdateien (App dabei gestoppt). Nicht mit `network_mode = "host"` (127.0.0.1 wäre der Host).
-  `doctor` warnt, wenn die `.env` einer App auf eine Datenbank auf 127.0.0.1/localhost zeigt und `[backup] dump` fehlt.
-- Die gestoppte Kopie, die ein Umzug zurücklässt, sichert der nächtliche Lauf nicht mehr (`skipped` im Ergebnis).
-- Ganze Volumes ausnehmen: `backup = false` am `[[volume]]`. Einzelne Ordner darin: `[backup] exclude = ["/data/backup"]`
-  (Pfade im Container, z. B. eigene Sicherungen der App – sonst entstehen Backups von Backups). Steht im Ergebnis unter
-  `excluded`. Beim Wiederherstellen bleiben diese Ordner, wie sie sind.
+## Backing up
+- `backup run <app>` / `--all` (MCP: `backups(op="run")`), one snapshot per app: app file, `.env`, files, volumes with
+  `backup = true`, databases as a dump (`pg_dumpall`, `mysqldump`/`mariadb-dump`, `mongodump`, Redis `SAVE`).
+- Offer it before risky steps: database update, `volume rm --purge`, `app remove --purge-volumes`, migration.
+- `status` warns with `BACKUP_NOT_CONFIGURED`, `BACKUP_NEVER`, `BACKUP_STALE` (> 26 h), `BACKUP_FAILED`.
+- Stopped database: no dump possible – the volume files are backed up raw (consistent while the database is stopped).
+- **Database inside the app container** (e.g. mongod in the app's own image, `MONGODB_URI=mongodb://127.0.0.1…`):
+  nodectl recognizes type `database` by its image (postgres, mysql, mariadb, mongo, redis, valkey) – not a database
+  built into the app. In that case add `[backup] dump = "mongo"` (or postgres/mysql/mariadb; fields: see `apps.md`) to
+  the app file. Before each backup, a tool container runs briefly in the network of the app container (127.0.0.1
+  there) and makes the dump; the raw files (`data_dir`, default e.g. `/data/db`) are skipped (`dump.raw_skipped`).
+  Restore: volumes back, the app starts with an empty database folder, the dump is loaded (`mongorestore --drop`,
+  `psql`, `mysql`). `--only <volume>` without `dump` leaves the database untouched. If the app isn't running, it is
+  backed up raw. Moves still copy the raw files (with the app stopped). Not with `network_mode = "host"` (127.0.0.1
+  would be the host). `doctor` warns if an app's `.env` points to a database on 127.0.0.1/localhost and
+  `[backup] dump` is missing.
+- The stopped copy that a move leaves behind is no longer backed up by the nightly run (`skipped` in the result).
+- Exclude whole volumes: `backup = false` on the `[[volume]]`. Single folders inside: `[backup] exclude = ["/data/backup"]`
+  (paths in the container, e.g. the app's own backups – otherwise you get backups of backups). Listed in the result
+  under `excluded`. On restore these folders stay as they are.
 
-## Backups folgen der App (Umzug)
-- Nach `app move` merkt sich der Zielknoten, wo die App vorher lief (`backup origin <app>`), und startet sofort ein
-  erstes Backup (`result.backup.first_backup` = Job). Hat das Ziel kein Backup-Ziel, warnt der Umzug
-  (`BACKUP_TARGET_MISSING`) – dann `backup_target` einrichten.
-- `backup ls <app>` (MCP `backups(op="list", app=…)`) zeigt die eigenen Snapshots und unter `data.older` die Stände
-  auf den Knoten davor (nur bis zum Umzug – eine spätere gleichnamige App dort zählt nicht dazu).
-- Älteren Stand einspielen: `backups(op="restore", app=…, from_node="<alter knoten>", snapshot=<id|latest>)` bzw.
-  `nctl <neu> backup restore <app> --from-node <alt> [--snapshot <id>] --confirm <app>`. Der alte Knoten packt den
-  Snapshot aus (`backup export --stream`), der Stream läuft über den Rechner bzw. MCP-Server zum neuen Knoten
-  (`backup restore --stream`) – Schlüssel und Passwörter bleiben, wo sie sind. Ohne Umzug (App von Hand neu angelegt):
-  nctl mit `--host <rechnername des alten knotens>`.
-- Auf dem alten Knoten bleiben die Snapshots so lange, wie die Aufbewahrung reicht (größtes von keep-daily Tagen,
-  keep-weekly Wochen, keep-monthly Monaten; Standard ~6 Monate), dann löscht der nächtliche Lauf sie (`expired`).
-  Gleiches gilt für entfernte Apps. Kommt die App zurück, bleibt alles.
+## Backups follow the app (move)
+- After `app move`, the target node remembers where the app ran before (`backup origin <app>`) and immediately starts
+  a first backup (`result.backup.first_backup` = job). If the target has no backup target, the move warns
+  (`BACKUP_TARGET_MISSING`) – then set one up with `backup_target`.
+- `backup ls <app>` (MCP `backups(op="list", app=…)`) shows the app's own snapshots and, under `data.older`, the
+  snapshots on the nodes before (only up to the move – a later app of the same name there doesn't count).
+- Restore an older snapshot: `backups(op="restore", app=…, from_node="<old node>", snapshot=<id|latest>)` or
+  `nodusctl <new> backup restore <app> --from-node <old> [--snapshot <id>] --confirm <app>`. The old node unpacks the
+  snapshot (`backup export --stream`), the stream runs through your computer or the MCP server to the new node
+  (`backup restore --stream`) – keys and passwords stay where they are. Without a move (app recreated by hand):
+  nodusctl with `--host <host name of the old node>`.
+- On the old node the snapshots stay as long as the retention allows (the longest of keep-daily days, keep-weekly
+  weeks, keep-monthly months; default ~6 months), then the nightly run deletes them (`expired`).
+  The same applies to removed apps. If the app comes back, everything stays.
 
-## Wiederherstellen
-1. `backup ls <app>` zeigen, Snapshot mit dem Menschen auswählen (ältere Stände nach Umzug: `data.older`, siehe oben).
-2. Sagen, was passiert: App stoppt, Volumes werden geleert und gefüllt, Datenbank frisch initialisiert und der Dump
-   eingespielt, App startet (ohne Hooks). Teilweise: `--only uploads,dump`.
-3. Nach OK: `backup restore <app> --snapshot <id> --confirm <app>` (MCP: Vorschau → `confirm_token`). Läuft als Job.
+## Restoring
+1. Show `backup ls <app>`, choose the snapshot together with the user (older snapshots after a move: `data.older`,
+   see above).
+2. Say what will happen: the app stops, volumes are emptied and refilled, the database is initialized fresh and the
+   dump is loaded, the app starts (without hooks). Partial restore: `--only uploads,dump`.
+3. After the OK: `backup restore <app> --snapshot <id> --confirm <app>` (MCP: preview → `confirm_token`). Runs as a job.
 
-## App auf einen anderen Knoten umziehen
-`nctl app move <app> --from <a> --to <b>` bzw. `app_move` (Vorschau → OK → `confirm_token`).
-- Überträgt App-Datei, `.env`, Dateien, Volumes, Datenbank-Dump und Zertifikate als Stream über den Rechner bzw. den
-  MCP-Server – die Knoten brauchen keinen Zugang zueinander, die Daten laufen nicht durch das Modell.
-- Zurück auf einen Knoten mit gestoppter Kopie (früherer Umzug): geht ohne `--force`; die alte Kopie dient als
-  Grundlage, rsync überträgt nur die Änderungen, das Image ist meist schon da. Ein Fehlschlag löscht diese Kopie nie.
-- Standard: Quelle wird gestoppt, **nicht** gelöscht. `--keep-source-running` für Tests (Achtung: zwei Stände).
-- Danach: DNS der Domains auf den Zielknoten (steht im Ergebnis), Ziel prüfen, erst auf Wunsch die Quelle entfernen
-  (`app remove … --confirm`). Rückweg steht in `data.rollback` (nctl).
-- Zertifikate werden mitgenommen: das Ziel antwortet nach der DNS-Umstellung sofort mit HTTPS.
-- Fehlschlag: Quelle wird automatisch wieder gestartet; was der Umzug auf dem Ziel angelegt hat (vorbereitete App im
-  Zustand „Umzug läuft“, vorab kopierte Volumes), räumt er selbst wieder ab (`app sync-abort <app>` auf dem Ziel, rührt
-  keine laufende App an). Ergebnis nennt `failed_phase`.
+## Moving an app to another node
+`nodusctl app move <app> --from <a> --to <b>` or `app_move` (preview → OK → `confirm_token`).
+- Transfers the app file, `.env`, files, volumes, database dump and certificates as a stream through your computer or
+  the MCP server – the nodes need no access to each other, and the data doesn't pass through the model.
+- Back to a node with a stopped copy (from an earlier move): works without `--force`; the old copy serves as the base,
+  rsync transfers only the changes, the image is usually there already. A failure never deletes this copy.
+- Default: the source is stopped, **not** deleted. `--keep-source-running` for tests (caution: two states).
+- Afterwards: point the domains' DNS to the target node (it's in the result), check the target, and remove the
+  source only when asked to (`app remove … --confirm`). The way back is in `data.rollback` (nodusctl).
+- Certificates go along: the target answers with HTTPS right after the DNS switch.
+- Failure: the source is started again automatically; whatever the move created on the target (a prepared app in the
+  state "move in progress", pre-copied volumes) it cleans up itself (`app sync-abort <app>` on the target, which
+  doesn't touch a running app). The result names the `failed_phase`.
 
-**Kurzer Ausfall auch bei viel Daten (Standard):**
-1. Während die App weiterläuft: Docker-Volumes per rsync vorab kopieren, das Ziel vorbereiten (App-Datei, `.env`,
-   Schlüssel, Zertifikate; Image bauen bzw. laden – nicht starten).
-2. Quelle stoppen, nur die Änderungen seit Schritt 1 abgleichen (rsync), App auf dem Ziel starten.
-Der Ausfall hängt damit an den Änderungen, nicht an der Datenmenge; ein Build fällt nicht in den Ausfall.
-Schnellstart: Ohne Bind-Mounts und mit unveränderter Konfiguration seit der Vorbereitung startet das Ziel nach dem
-letzten Abgleich direkt (`app sync-start`), ohne zweiten Stream (`fast_start` im Ergebnis). `downtime_seconds` misst
-bis die App auf dem Ziel wirklich antwortet (`ready`; Apps mit Health-Check routet Traefik erst, wenn sie gesund sind).
-Direkt danach richtet der alte Knoten die Weiterleitung ein, erst dann wird die DNS umgestellt. Ergebnis:
-`presync` (Statistik je Runde), `downtime_seconds`. Ausnahmen: Datenbank-Apps (konsistenter Dump wie bisher), Bind-Mounts
-(laufen im Stream mit), `--keep-source-running`, Ziel hat die App schon (`--force`). `--no-presync` = alter Weg.
+**Short downtime even with lots of data (default):**
+1. While the app keeps running: copy the Docker volumes ahead with rsync, prepare the target (app file, `.env`,
+   keys, certificates; build or load the image – don't start it).
+2. Stop the source, sync only the changes since step 1 (rsync), start the app on the target.
+The downtime thus depends on the changes, not on the amount of data; a build doesn't fall into the downtime.
+Fast start: without bind mounts and with the configuration unchanged since the preparation, the target starts right
+after the last sync (`app sync-start`), without a second stream (`fast_start` in the result). `downtime_seconds`
+measures until the app really answers on the target (`ready`; apps with a health check are routed by Traefik only
+once they are healthy).
+Right afterwards the old node sets up the forwarding; only then is the DNS switched. Result:
+`presync` (statistics per round), `downtime_seconds`. Exceptions: database apps (consistent dump as before), bind
+mounts (go along in the stream), `--keep-source-running`, the target has the app already (`--force`).
+`--no-presync` = the old way.
 
-**Auto-Deploy zieht mit um:** Lese-Schlüssel fürs Repo und Webhook-Secret gehen mit (der Deploy-Key bei GitHub
-bleibt gültig), der Commit-Stand auch. Auf dem Ziel greift das Nachschauen sofort. Die alte Kopie ist gestoppt und
-ignoriert Webhooks.
-- Apps mit Domain: die Webhook-URL liegt auf der App-Domain (`https://<domain>/.well-known/nodectl-hook/<app>`) und
-  folgt der DNS-Umstellung – bei GitHub ist nichts zu ändern.
-- Apps ohne Domain (Knoten-URL `https://<knoten>/hook/<app>`): `nctl app move` mit angemeldetem `gh` stellt die URL
-  selbst um; über den Konnektor `result.auto_deploy.fix` dem Menschen nennen. Bis dahin deployt das Nachschauen.
-- Auto-Deploy per GitHub Action (`nctl github-key`) muss für das Ziel neu eingerichtet werden.
+**Auto-deploy moves along:** the read key for the repo and the webhook secret go along (the deploy key at GitHub
+stays valid), and so does the commit state. On the target, polling takes effect immediately. The old copy is stopped
+and ignores webhooks.
+- Apps with a domain: the webhook URL is on the app domain (`https://<domain>/.well-known/nodectl-hook/<app>`) and
+  follows the DNS switch – nothing to change at GitHub.
+- Apps without a domain (node URL `https://<node>/hook/<app>`): `nodusctl app move` with a logged-in `gh` switches
+  the URL itself; through the connector, give the user `result.auto_deploy.fix`. Until then, polling deploys.
+- Auto-deploy through a GitHub Action (`nodusctl github-key`) must be set up again for the target.
 
-**DNS umstellen (LuaDNS, OVH):** Einmal einrichten – der Zugang liegt auf einem Knoten (beim Konnektor: dessen Server):
-1. `nctl <knoten> dns provider add <name> --type luadns|ovh [--endpoint eu]` bzw. `dns_settings(op="add_provider")` →
-   Einmal-Link dem Menschen geben, er trägt die Zugangsdaten ein (LuaDNS: E-Mail + API-Key; OVH: Application Key,
-   Application Secret, Consumer Key mit Rechten auf `/domain/zone/*`).
-2. Prüfen: `dns provider ls` (Zugang ok, Zonen). Für nctl einmal `nctl dns-node <knoten>`.
-3. `app move` stellt danach alle Domains und Umleitungs-Domains der App um: A/AAAA-Einträge, die auf den alten Knoten
-   zeigen, bekommen die Adressen des Ziels (`nodectl ips`); AAAA wird gelöscht, wenn das Ziel kein IPv6 hat. Einträge,
-   die woandershin zeigen (CDN, andere Server), und CNAMEs bleiben unberührt und stehen im Ergebnis (`dns_switch`).
-   `--no-dns` lässt die DNS in Ruhe. Vorschau: `dns switch … --dry-run`, Stand: `dns show --domains …`.
-4. Neue (Sub-)Domain für eine App: `nctl dns-ensure <knoten> app.example.de` bzw.
-   `dns_settings(op="ensure", domains=[…], point_to="<knoten>")` legt fehlende A/AAAA an (vorhandene bleiben, `--dry-run`
-   zeigt vorher). Danach die App mit der Domain anlegen – Traefik holt das Zertifikat sofort.
-5. Ohne Umzug umstellen (z. B. Domain auf einen anderen Knoten zeigen lassen): Konnektor
-   `dns_settings(op="switch", domains=[…], point_to="<knoten>", from_node="<alter knoten>")` – Vorschau mit
-   `confirm_token`, nach OK ausführen; ohne `from_node` werden alle A/AAAA der Namen umgestellt. nctl:
-   `nctl <dns-knoten> dns switch --domains … --from-ip … --to-ip …` (IPs: `nctl <knoten> ips`).
-6. TTL beim Umzug: Mit Weiterleitung (Standard, Punkt 7) wird nicht gewartet – Geräte mit alter Adresse landen auf
-   dem alten Knoten und werden weitergereicht; die Weiterleitung läuft mindestens die alte TTL + 5 Min. Nur ohne
-   Weiterleitung (`--handoff 0` bzw. `handoff_minutes=0`) senkt der Umzug die TTL auf 60 s und wartet vor dem Stopp,
-   bis die alte abgelaufen ist (höchstens 300 s, `--dns-wait N` / `dns_wait_max_seconds`), danach alte TTL zurück.
-   Zertifikate: im Ergebnis `certificates` (übernommen oder schon vorhanden).
-7. Weiterleitung danach: Der alte Knoten reicht die Domains der App 30 Min. (mindestens alte TTL + 5 Min.; ohne
-   DNS-Automatik 24 h) über HTTPS an den
-   neuen weiter (`app handoff`, Host und SNI bleiben, Zertifikat wird geprüft) – Geräte mit zwischengespeicherter alter
-   Adresse merken nichts. Endet von selbst (Watchdog) oder sofort, wenn die App auf dem alten Knoten wieder startet;
-   von Hand: `app handoff <app> --off`. Dauer: `--handoff N` bzw. `handoff_minutes` (0 = aus).
-8. Bei großen TTLs (z. B. 7200) trotzdem einige Stunden vorher `dns ttl --domains … --ttl 60` (bzw. `dns_settings(op="ttl")`), damit der
-   Wechsel schnell überall ankommt; danach wieder 3600.
+**Switching DNS (LuaDNS, OVH):** set it up once – the access lives on one node (with the connector: the node of its
+server):
+1. `nodusctl <node> dns provider add <name> --type luadns|ovh [--endpoint eu]` or `dns_settings(op="add_provider")` →
+   give the one-time link to the user, who enters the credentials (LuaDNS: e-mail + API key; OVH: application key,
+   application secret, consumer key with rights on `/domain/zone/*`).
+2. Check: `dns provider ls` (access ok, zones). For nodusctl, run `nodusctl dns-node <node>` once.
+3. From then on `app move` switches all domains and redirect domains of the app: A/AAAA records that point to the old
+   node get the addresses of the target (`nodectl ips`); AAAA is deleted if the target has no IPv6. Records that
+   point elsewhere (CDN, other servers) and CNAMEs stay untouched and are listed in the result (`dns_switch`).
+   `--no-dns` leaves the DNS alone. Preview: `dns switch … --dry-run`, current state: `dns show --domains …`.
+4. A new (sub)domain for an app: `nodusctl dns-ensure <node> app.example.com` or
+   `dns_settings(op="ensure", domains=[…], point_to="<node>")` creates missing A/AAAA records (existing ones stay;
+   `--dry-run` shows them first). Then create the app with the domain – Traefik gets the certificate right away.
+5. Switching without a move (e.g. to let a domain point to another node): connector
+   `dns_settings(op="switch", domains=[…], point_to="<node>", from_node="<old node>")` – preview with
+   `confirm_token`, run it after the OK; without `from_node`, all A/AAAA records of the names are switched. nodusctl:
+   `nodusctl <dns-node> dns switch --domains … --from-ip … --to-ip …` (IPs: `nodusctl <node> ips`).
+6. TTL during a move: with forwarding (default, point 7) there is no waiting – devices with the old address land on
+   the old node and are passed on; the forwarding runs at least for the old TTL + 5 min. Only without forwarding
+   (`--handoff 0` or `handoff_minutes=0`) does the move lower the TTL to 60 s and wait before the stop until the old
+   TTL has expired (at most 300 s, `--dns-wait N` / `dns_wait_max_seconds`); afterwards the old TTL is restored.
+   Certificates: `certificates` in the result (taken over or already there).
+7. Forwarding afterwards: the old node forwards the app's domains to the new one over HTTPS for 30 min (at least the
+   old TTL + 5 min; without DNS automation 24 h) (`app handoff`; host and SNI stay, the certificate is checked) –
+   devices with a cached old address notice nothing. It ends by itself (watchdog) or immediately when the app starts
+   again on the old node; by hand: `app handoff <app> --off`. Duration: `--handoff N` or `handoff_minutes` (0 = off).
+8. With large TTLs (e.g. 7200), still run `dns ttl --domains … --ttl 60` (or `dns_settings(op="ttl")`) a few hours
+   before, so that the change arrives everywhere quickly; afterwards set it back to 3600.

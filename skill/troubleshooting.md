@@ -1,56 +1,58 @@
-# Störungen und Fehlercodes
+# Problems and error codes
 
-Immer zuerst `doctor` (MCP: `node_doctor`): je Befund `status` ok/warn/fail, `message`, `fix`. `fail` zuerst behandeln
-und den `fix` vorschlagen. Dann gezielt `status`, `app show`, `logs --tail 200 [--since 30m]`.
+Always run `doctor` first (MCP: `node_doctor`): for each finding `status` ok/warn/fail, `message`, `fix`. Handle `fail`
+first and suggest the `fix`. Then look closer with `status`, `app show`, `logs --tail 200 [--since 30m]`.
 
-## Fehlercodes (error.code)
-| Code | Bedeutung → Vorgehen |
+## Error codes (error.code)
+| Code | Meaning → what to do |
 |---|---|
-| `USAGE` (Exit 2) | falscher Aufruf → `describe` bzw. Werkzeugbeschreibung lesen, korrigieren |
-| `CONFIRM_REQUIRED` (Exit 3) | Bestätigung fehlt → dem Menschen erklären, auf Ja warten, dann mit `--confirm <app>` |
-| `CONFIRM_INVALID` / `CONFIRM_MISMATCH` | MCP: Token abgelaufen, schon benutzt oder Parameter geändert → neue Vorschau holen |
-| `NOT_FOUND` | App/Knoten/Job/Snapshot unbekannt → `apps_list` / `nctl node ls` / `job ls` |
-| `CONFLICT` | Regel verletzt oder anderer Vorgang derselben App läuft → Meldung lesen; bei Sperre kurz warten |
-| `FORBIDDEN` | Gateway-Schlüssel darf das nicht (Scope) → nicht umgehen; nctl-Weg oder anderen Scope nennen |
-| `SSH_FAILED` / `TIMEOUT` | Knoten nicht erreichbar → Host/Port/Schlüssel, `nodectl-mcp check`; lange Aufgaben als Job |
-| `NOT_CONFIGURED` | z. B. `link_domain` oder Backup-Ziel fehlt → `setup.md` / `move-backup.md` |
-| `BUILD_FAILED`, `GIT_FAILED` | Build/Clone → Ausgabe zeigen; privat? `repokey` eingetragen? Branch/Pfad richtig? |
-| `HOOK_FAILED` | `pre_deploy` schlug fehl, alte Version läuft weiter → Hook-Ausgabe lesen |
-| `APPLY_FAILED` | Container startet nicht → `logs`; oft fehlende `.env` (`env check`) oder falscher `[http] port` |
-| `ADOPT_FAILED` | Übernahme zurückgerollt, alter Container läuft wieder → Ursache in der Meldung, nichts weiter tun |
-| `CERTS_REJECTED` | Traefik akzeptierte importierte Zertifikate nicht → alter Stand ist wiederhergestellt |
-| `BACKUP_UNREACHABLE` / `BACKUP_FAILED` / `RESTORE_FAILED` | Ziel/Zugang prüfen: `backup target test` |
-| `REGISTRY_ERROR` | Registry für `app outdated` nicht erreichbar oder Rate-Limit → später erneut |
-| `DISK_LOW` | Platz fehlt → `metrics` (`docker.disk.*.reclaimable_bytes`), alte Images/Exporte aufräumen lassen |
-| `NOT_IMPLEMENTED` | geplant, noch nicht da → so sagen, nicht per Docker-Handarbeit nachbauen |
+| `USAGE` (exit 2) | wrong call → read `describe` or the tool description, correct the call |
+| `CONFIRM_REQUIRED` (exit 3) | confirmation missing → explain it to the user, wait for a yes, then repeat with `--confirm <app>` |
+| `CONFIRM_INVALID` / `CONFIRM_MISMATCH` | MCP: token expired, already used or parameters changed → get a new preview |
+| `NOT_FOUND` | app/node/job/snapshot unknown → `apps_list` / `nodusctl node ls` / `job ls` |
+| `CONFLICT` | a rule is violated or another operation of the same app is running → read the message; if locked, wait briefly |
+| `FORBIDDEN` | the gateway key isn't allowed to do this (scope) → don't work around it; name the nodusctl way or another scope |
+| `SSH_FAILED` / `TIMEOUT` | node not reachable → check host/port/key (`nodusctl mcp check`, connector: `nodes_list(check=true)`); run long tasks as jobs |
+| `NOT_CONFIGURED` | e.g. `link_domain` or backup target missing → `setup.md` / `move-backup.md` |
+| `BUILD_FAILED`, `GIT_FAILED` | build/clone → show the output; private repo? `repokey` registered? branch/path right? |
+| `HOOK_FAILED` | `pre_deploy` failed, the old version keeps running → read the hook output |
+| `APPLY_FAILED` | the container doesn't start → `logs`; often a missing `.env` value (`env check`) or a wrong `[http] port` |
+| `ADOPT_FAILED` | adoption rolled back, the old container runs again → the cause is in the message, do nothing more |
+| `CERTS_REJECTED` | Traefik didn't accept imported certificates → the old state has been restored |
+| `BACKUP_UNREACHABLE` / `BACKUP_FAILED` / `RESTORE_FAILED` | check the target and access: `backup target test` |
+| `REGISTRY_ERROR` | registry for `app outdated` not reachable or rate limit → try again later |
+| `DISK_LOW` | not enough space → `metrics` (`docker.disk.*.reclaimable_bytes`), have old images/exports cleaned up |
+| `NOT_IMPLEMENTED` | planned, not there yet → say so, don't rebuild it by hand with Docker |
 
-## Warnungen (warnings[].code)
-`PORT_PUBLIC` (Port ohne `host_ip` = aus dem Internet erreichbar), `ENV_INCOMPLETE`, `PRIVILEGED`, `APP_DOWN`,
+## Warnings (warnings[].code)
+`PORT_PUBLIC` (port without `host_ip` = reachable from the internet), `ENV_INCOMPLETE`, `PRIVILEGED`, `APP_DOWN`,
 `TRAEFIK_DOWN`, `CERT_EXPIRING`, `PROXY_TARGET_UNREACHABLE`, `BACKUP_NOT_CONFIGURED|NEVER|STALE|FAILED|PARTIAL`,
 `UPDATE_AVAILABLE`, `MAJOR_VERSION_AVAILABLE`, `NO_BACKUP_BEFORE_UPDATE`, `WATCHDOG_GAVE_UP`, `SECRET_REVEALED`.
-Metriken: `CPU_HIGH`, `CPU_STEAL_HIGH` (Problem beim VPS-Anbieter), `MEMORY_HIGH`, `SWAP_HIGH`, `DISK_HIGH`,
-`CONTAINER_OOM_KILLED` / `CONTAINER_MEMORY_NEAR_LIMIT` (`[resources] memory` erhöhen oder Leck suchen),
-`CONTAINER_RESTARTED`, `CONTAINER_UNHEALTHY`. Für App-Last `cpu_percent_of_host` und `memory_bytes` nennen,
-nicht Dockers `cpu_percent` (je Kern, kann über 100 liegen).
+Metrics: `CPU_HIGH`, `CPU_STEAL_HIGH` (a problem at the VPS provider), `MEMORY_HIGH`, `SWAP_HIGH`, `DISK_HIGH`,
+`CONTAINER_OOM_KILLED` / `CONTAINER_MEMORY_NEAR_LIMIT` (raise `[resources] memory` or look for a leak),
+`CONTAINER_RESTARTED`, `CONTAINER_UNHEALTHY`. For the load of an app, report `cpu_percent_of_host` and
+`memory_bytes`, not Docker's `cpu_percent` (per core, can be above 100).
 
-## Analysieren im Container
-Wenn Logs nicht reichen: `app exec <app> --confirm <app> -- <befehl>` (z. B. Konfiguration prüfen, Verbindung zur
-Datenbank testen, Migrationsstatus) – Vorschau/Bestätigung wie bei allem Destruktiven. Startet die App gar nicht:
-`--oneoff`. Codes: `NONZERO_EXIT` (Befehl selbst schlug fehl, Ausgabe lesen), `OUTPUT_REDACTED`,
-`TIMEOUT` (bei `exec` kann der Prozess im Container weiterlaufen), `NOT_RUNNING` (→ `--oneoff`).
+## Analysing inside the container
+If the logs aren't enough: `app exec <app> --confirm <app> -- <command>` (e.g. check the configuration, test the
+connection to the database, migration status) – preview and confirmation as with everything destructive. If the app
+doesn't start at all: `--oneoff`. Codes: `NONZERO_EXIT` (the command itself failed, read the output),
+`OUTPUT_REDACTED`, `TIMEOUT` (with `exec` the process may keep running in the container), `NOT_RUNNING` (→ `--oneoff`).
 
-## Typische Störungen
-- **Domain zeigt 404 oder falsches Zertifikat:** DNS zeigt nicht auf den Knoten (`doctor` → `app.<app>.dns`),
-  falscher `[http] port`, oder App läuft nicht. Let's Encrypt braucht Port 80 von außen.
-- **Traefik findet keine Container (Docker 29+):** Traefik älter als v3.6 → `init` erneut ausführen (aktualisiert).
-- **`app.<app>.route` fail:** Traefik erreicht einen Dienst auf dem Host nicht – Dienst aus oder ufw blockiert
-  edge → Host. `fix` enthält die ufw-Regel (als root).
-- **Absturzschleife:** `status` zeigt Neustarts, Watchdog gibt nach 3× pro Stunde auf (`WATCHDOG_GAVE_UP`) → Ursache
-  in `logs` suchen, nicht weiter neu starten lassen.
-- **Nach Übernahme Port nur noch per IPv4:** behoben seit v0.6 (Ports ohne `host_ip` binden IPv4 und IPv6);
-  bei alten App-Dateien `host_ip = "0.0.0.0"` entfernen und `apply`.
-- **Zertifikate nach Import kaputt für alle Domains:** fremdes ACME-Konto in acme.json – nodectl übernimmt nie Konten;
-  falls von Hand kopiert: alte acme.json zurück, `certs import` nutzen.
-- **`$VAR` im command leer:** nodectl maskiert `$` für Compose; Variable muss in `.env`/`[environment]` stehen.
-- **Job `lost`:** Prozess endete ohne Ergebnis (Neustart des Knotens o. ä.) → `status`, dann Aktion wiederholen.
-- **Gestoppte App wird gemeldet:** absichtlich gestoppt? Dann `app stop <app> --reason "…"` – doctor/Watchdog ignorieren sie.
+## Typical problems
+- **Domain shows 404 or a wrong certificate:** DNS doesn't point to the node (`doctor` → `app.<app>.dns`), wrong
+  `[http] port`, or the app isn't running. Let's Encrypt needs port 80 from outside.
+- **Traefik finds no containers (Docker 29+):** Traefik is older than v3.6 → run `init` again (it updates Traefik).
+- **`app.<app>.route` fail:** Traefik can't reach a service on the host – the service is off or ufw blocks
+  edge → host. `fix` contains the ufw rule (as root).
+- **Crash loop:** `status` shows restarts, the watchdog gives up after 3 restarts per hour (`WATCHDOG_GAVE_UP`) →
+  look for the cause in `logs`, don't keep restarting.
+- **After an adoption a port works only over IPv4:** fixed since v0.6 (ports without `host_ip` bind IPv4 and IPv6);
+  in old app files remove `host_ip = "0.0.0.0"` and `apply`.
+- **Certificates broken for all domains after an import:** a foreign ACME account in acme.json – nodectl never takes
+  over accounts; if it was copied by hand: put the old acme.json back and use `certs import`.
+- **`$VAR` in command is empty:** nodectl escapes `$` for Compose; the variable must be in `.env`/`[environment]`.
+- **Job `lost`:** the process ended without a result (restart of the node or similar) → `status`, then repeat the
+  action.
+- **A stopped app is reported:** stopped on purpose? Then `app stop <app> --reason "…"` – doctor and watchdog ignore
+  it.

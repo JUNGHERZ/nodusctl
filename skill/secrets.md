@@ -1,66 +1,67 @@
-# .env und Geheimnisse
+# .env and secrets
 
-Grundsatz: Werte laufen nie durch Chat oder Modell. Ausgaben zeigen Schlüssel, Länge und Fingerabdruck
-(`sha256:` + 12 Zeichen) – daran sieht man Änderungen, ohne Werte zu kennen.
+Principle: values never pass through the chat or the model. Outputs show key, length and fingerprint
+(`sha256:` + 12 characters) – they reveal changes without anyone knowing the values.
 
-## Ablauf für eine App
-1. `env check` → `missing` (aus `.env.example` im Repo, `[env].required`, Datenbank-Engine).
-2. **Zufallswerte selbst erzeugen** – Passwörter, Session-/JWT-Secrets, `POSTGRES_PASSWORD`, `MYSQL_ROOT_PASSWORD`:
-   `env generate <app> <KEY> [--bytes 32]` (MCP: `app_env(op="generate", key=…)`). Nicht den Menschen fragen.
-3. **Fremde Werte** (API-Keys, SMTP, Stripe): Einmal-Link für genau diesen Schlüssel:
-   `env link <app> <KEY>` (MCP: `app_env(op="link", key=…)`) → URL dem Menschen geben.
-4. Nicht geheime Werte (URLs, Schalter, Modus, Zahlen) dürfen direkt gesetzt werden:
-   MCP `app_env(op="set", values={"APP_URL": "https://…"})`, nctl `printf 'APP_URL=https://…\n' | nctl <k> env set <app>`.
-   nodectl ordnet jeden Wert ein: Namen mit SECRET/TOKEN/KEY/PASSWORD/AUTH/SESSION…, Zugangsdaten in URLs
-   (`mongodb://user:pass@…`) und lange Zufallswerte gelten als geheim. Über den Konnektor werden solche Werte abgelehnt
-   (`SECRET_IN_CHAT`), mit nctl gibt es die Warnung `SECRET_LIKE_VALUE`. Ausnahmen bei Dauer/Grenzwerten
-   (`LOGIN_TOKEN_TTL_MINUTES=15` ist nicht geheim). Einordnung anpassen in der App-Datei des Knotens:
-   `[env] public = ["KEY"]` bzw. `secret = ["KEY"]` (`public` zählt nur aus der Knoten-Datei, nicht aus dem Repo).
-   `env ls` zeigt nicht geheime Werte im Klartext, alle anderen nur mit Länge und Fingerabdruck.
-5. Wieder `env check`, bis `complete: true`, dann `apply`.
+## Workflow for an app
+1. `env check` → `missing` (from `.env.example` in the repo, `[env].required`, database engine).
+2. **Generate random values yourself** – passwords, session/JWT secrets, `POSTGRES_PASSWORD`, `MYSQL_ROOT_PASSWORD`:
+   `env generate <app> <KEY> [--length 32]` (MCP: `app_env(op="generate", key=…)`). Don't ask the user.
+3. **External values** (API keys, SMTP, Stripe): a one-time link for exactly this key:
+   `env link <app> <KEY>` (MCP: `app_env(op="link", key=…)`) → give the URL to the user.
+4. Non-secret values (URLs, switches, modes, numbers) may be set directly:
+   MCP `app_env(op="set", values={"APP_URL": "https://…"})`, nodusctl `printf 'APP_URL=https://…\n' | nodusctl <node> env set <app>`.
+   nodectl classifies every value: names with SECRET/TOKEN/KEY/PASSWORD/AUTH/SESSION…, credentials in URLs
+   (`mongodb://user:pass@…`) and long random values count as secret. Through the connector such values are rejected
+   (`SECRET_IN_CHAT`); with nodusctl you get the warning `SECRET_LIKE_VALUE`. Exceptions for durations and limits
+   (`LOGIN_TOKEN_TTL_MINUTES=15` is not secret). Adjust the classification in the node's app file:
+   `[env] public = ["KEY"]` or `secret = ["KEY"]` (`public` counts only in the node's file, not from the repo).
+   `env ls` shows non-secret values in plain text, all others only with length and fingerprint.
+5. `env check` again until `complete: true`, then `apply`.
 
-## Ganze .env übernehmen
-- Am besten per Link: `env link <app>` ohne Schlüssel (MCP: `link_mode="file"`) – der Mensch fügt die Datei ein;
-  neue Schlüssel kommen dazu, vorhandene werden überschrieben; `--replace` ersetzt alles.
-- Liegt die Datei lokal und die Shell hat nctl: `nctl <k> env import <app> < pfad/.env` (`--dry-run` zeigt vorher
-  added/changed/removed). Inhalt dabei nicht anzeigen oder lesen.
+## Taking over a whole .env
+- Best through a link: `env link <app>` without a key (MCP: `link_mode="file"`) – the user pastes the file;
+  new keys are added, existing ones are overwritten; `--replace` replaces everything.
+- If the file is local and the shell has nodusctl: `nodusctl <node> env import <app> < path/.env` (`--dry-run` shows
+  added/changed/removed first). Don't display or read the content while doing so.
 
-## Ansehen und bearbeiten
-- `env link <app> --view --confirm <app>` zeigt alle Werte **einmal** im Browser; `--edit` öffnet ein Textfeld mit der
-  aktuellen .env. Beides vorher bestätigen lassen (MCP: zwei Schritte mit `confirm_token`).
-- Ablauf: `--ttl` in Minuten (Standard 15). Danach `env ls` zeigt neue Fingerabdrücke; dann `apply`.
-- Fehlt `link_domain`, versucht `env link` den Knotennamen selbst. Erst wenn das scheitert: `NOT_CONFIGURED` (die
-  Meldung sagt, welche Namen geprüft wurden) → Mensch nach einer Subdomain fragen, DNS setzen lassen,
-  `config set link_domain <domain>` bzw. MCP `node_settings(key="link_domain", value=…)` (`setup.md`).
+## Viewing and editing
+- `env link <app> --view --confirm <app>` shows all values **once** in the browser; `--edit` opens a text field with
+  the current .env. Get both confirmed first (MCP: two steps with `confirm_token`).
+- Expiry: `--ttl` in minutes (default 15). Afterwards `env ls` shows new fingerprints; then `apply`.
+- If `link_domain` is missing, `env link` tries the node name itself. Only if that fails: `NOT_CONFIGURED` (the
+  message says which names were checked) → ask the user for a subdomain, have the DNS record set,
+  `config set link_domain <domain>` or MCP `node_settings(key="link_domain", value=…)` (`setup.md`).
 
-## Formate beim Erzeugen
+## Formats when generating
 `env generate <app> KEY --format hex|base64|base64url|alnum|uuid [--length N] [--prefix sk_]`
-(MCP: `app_env(op="generate", format=…, length_bytes=…, prefix=…)`). `--length` = Bytes, bei `alnum` Zeichen.
+(MCP: `app_env(op="generate", format=…, length_bytes=…, prefix=…)`). `--length` = bytes, for `alnum` characters.
 
-## Werte zwischen Apps und Knoten kopieren
-Nie ausschreiben, sondern kopieren – der Wert bleibt auf dem Server bzw. im Speicher von nctl/MCP-Server:
-- Gleicher Knoten: `env copy <von-app> KEY <nach-app> [NEUER_KEY]`
-- Mit Vorlage: `env copy db POSTGRES_PASSWORD web DATABASE_URL --template 'postgres://app:{url}@nc-db:5432/app'`
-  (`{}` = Wert, `{url}` = URL-kodiert – für Passwörter in Verbindungs-URLs).
-- Anderer Knoten: `nctl env copy node-1/db/POSTGRES_PASSWORD node-2/web/DATABASE_URL --template '…'`.
+## Copying values between apps and nodes
+Never write values out, copy them – the value stays on the server or in the memory of nodusctl/the MCP server:
+- Same node: `env copy <from-app> KEY <to-app> [NEW_KEY]`
+- With a template: `env copy db POSTGRES_PASSWORD web DATABASE_URL --template 'postgres://app:{url}@nc-db:5432/app'`
+  (`{}` = value, `{url}` = URL-encoded – for passwords in connection URLs).
+- Another node: `nodusctl env copy node-1/db/POSTGRES_PASSWORD node-2/web/DATABASE_URL --template '…'`.
 - MCP: `app_env(op="copy", key=…, to_app=…, to_node=…, to_key=…, template=…)`.
-- Ziel hat schon einen anderen Wert → `CONFLICT`; überschreiben nur nach Rückfrage mit `--force` / `force=true`.
-- Ausgabe: Fingerabdruck der Quelle und des Ziels. Danach `apply` der Ziel-App.
-Hostname der Datenbank im Netz `edge`: `nc-<db-app>` (oder ein `alias`).
+- The target already has a different value → `CONFLICT`; overwrite only after asking, with `--force` / `force=true`.
+- Output: fingerprints of the source and the target. Then `apply` the target app.
+Hostname of the database in the network `edge`: `nc-<db-app>` (or a name from its `aliases`).
 
-## Werte aus der Shell (nur mit nctl)
-Erzeugt ein Programm einen Wert (openssl, eine Cloud-CLI, ein Token-Befehl), direkt weiterreichen, nie anzeigen:
-`openssl rand -hex 32 | nctl <k> env set <app> KEY` · `stripe … | nctl <k> env set <app> STRIPE_KEY`.
-Ein Wert an zwei Orten (Knoten und GitHub-Secret): in einer Shell-Variable halten und in beide Ziele pipen,
-`v=$(openssl rand -hex 32); printf %s "$v" | nctl … env set …; printf %s "$v" | gh secret set …; unset v`.
-Über den Konnektor geht das nicht: was einem Werkzeug übergeben wird, läuft durch den Chat. Dort `generate` oder `copy`.
+## Values from the shell (nodusctl only)
+If a program produces a value (openssl, a cloud CLI, a token command), pass it on directly, never display it:
+`openssl rand -hex 32 | nodusctl <node> env set <app> KEY` · `stripe … | nodusctl <node> env set <app> STRIPE_KEY`.
+One value in two places (node and GitHub secret): keep it in a shell variable and pipe it into both targets,
+`v=$(openssl rand -hex 32); printf %s "$v" | nodusctl … env set …; printf %s "$v" | gh secret set …; unset v`.
+This doesn't work through the connector: whatever is passed to a tool goes through the chat. There, use `generate`
+or `copy`.
 
-## Notfall-Klartext
-`env get <app> <KEY> --reveal --confirm <app>` nur, wenn der Mensch ausdrücklich den Klartext verlangt; wird
-protokolliert. Über den Konnektor gesperrt (Scope `operate`). `backup password --reveal --confirm backup` führt der
-Mensch selbst aus und legt das Passwort im Passwortmanager ab.
+## Emergency plain text
+`env get <app> <KEY> --reveal --confirm <app>` only if the user explicitly asks for the plain text; it is logged.
+Blocked through the connector (scope `operate`). The user runs `backup password --reveal --confirm backup` themselves
+and stores the password in their password manager.
 
-## Nicht tun
-- Werte als Kommandozeilenargument übergeben (landet in der Prozessliste) – immer stdin.
-- Werte zurück in den Chat spiegeln, auch nicht „zur Kontrolle“.
-- Einmal-Links selbst öffnen, abrufen oder in Dateien schreiben.
+## Don't
+- Pass values as command-line arguments (they end up in the process list) – always stdin.
+- Echo values back into the chat, not even "to check them".
+- Open or fetch one-time links yourself, or write them into files.

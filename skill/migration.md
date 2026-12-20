@@ -1,110 +1,118 @@
-# Migration von Easypanel
+# Migrating from Easypanel
 
-Alles hier sind **Root-Schritte** über `nctl node migrate <knoten> <schritt>` (lange Schritte mit `--async`,
-dann `nctl node job <knoten> <id>`). Über den Konnektor nur vorbereiten und erklären, nicht ausführen.
-Schrittweise, nie in einem Rutsch; vor `export` und vor `uninstall` jeweils ein ausdrückliches Ja.
+Everything here is a **root step** through `nodusctl node migrate <node> <step>` (long steps with `--async`,
+then `nodusctl node job <node> <id>`). Through the connector, only prepare and explain, don't run anything.
+Step by step, never in one go; get an explicit yes before `export` and again before `uninstall`.
 
-## Ports und Host-Firewall
-- Easypanel/Swarm listet jeden Port einzeln; die Migration fasst zusammenhängende Ports zu Bereichen zusammen.
-- Eigene Regeln in `DOCKER-USER` der Form `! -s NETZ … --dport N -j DROP` (z. B. SIP nur vom Trunk) werden als
-  `allow_from` übernommen (`FIREWALL_RULE_TAKEN_OVER`); andere Regeln meldet `FIREWALL_RULES_UNMAPPED`.
-- Host-Dienste, die den Easypanel-Dienst namentlich ansprechen (z. B. ein Port-Wächter nach Redeploys), meldet
-  `HOST_UNIT_REFERENCES_SERVICE`. Nach der Migration prüfen und abschalten, wenn nodectl die Aufgabe übernommen hat –
-  die alte Regel erst entfernen lassen, wenn `firewall show` `in_sync: true` zeigt.
+## Ports and host firewall
+- Easypanel/Swarm lists every port separately; the migration merges consecutive ports into ranges.
+- Custom rules in `DOCKER-USER` of the form `! -s NET … --dport N -j DROP` (e.g. SIP only from the trunk) are taken
+  over as `allow_from` (`FIREWALL_RULE_TAKEN_OVER`); other rules are reported as `FIREWALL_RULES_UNMAPPED`.
+- Host services that address the Easypanel service by name (e.g. a port watcher after redeploys) are reported as
+  `HOST_UNIT_REFERENCES_SERVICE`. After the migration, check them and turn them off once nodectl has taken over the
+  task – have the old rule removed only when `firewall show` shows `in_sync: true`.
 
-## Schnellweg bei großen Datenmengen (gleicher Server, gleiche Platte)
-Statt Daten zu packen und zu entpacken (≈ 20 MB/s, bei 100 GB über eine Stunde Ausfall) werden die Datenordner
-nur umbenannt. Ausfall ≈ 1 Minute. Ablauf:
-1. Vorab, ohne Ausfall: `nctl node init <k> --existing-host --prepare` (alles außer Traefik-Start).
-2. Prüflauf: `nctl node migrate <k> export --out /root/easypanel-export --confirm easypanel --move-data --dry-run`
-   (`ok_to_proceed`, `problems`; ändert nichts).
-3. Umstellung: `export … --move-data` (pausiert Easypanel-Verwaltung und -Traefik → keine Deploys, Ports frei; stoppt
-   die Apps sauber; verschiebt die Ordner ins Bundle) → `nctl node init <k> --existing-host --during-migration`
-   → `import --bundle … --apply` (verschiebt ins nodectl-Volume, startet) → prüfen.
-4. Erst danach `uninstall --bundle … --confirm easypanel` (verweigert, solange Daten nicht im Volume sind).
-Rückweg bis Schritt 4: `resume --bundle …` – entfernt die nodectl-App, schiebt die Daten zurück, startet Easypanel.
-Compose-Projekte bleiben an Ort und Stelle (gleicher Projektname → gleiche Volumes; nur der Projektordner wird kopiert,
-höchstens 500 MiB; Bind-Mounts in Easypanels Ordner außerhalb des Projekts verhindern den Schnellweg).
-Zertifikate übernimmt der Export schon vorab, bevor nodectls Traefik startet; Fehler stehen als `CERTS_NOT_TAKEN` da.
-Nicht möglich bei Datenbank-Diensten oder anderer Platte (`MOVE_NOT_POSSIBLE` → normaler Weg).
+## Fast path for large amounts of data (same server, same disk)
+Instead of packing and unpacking the data (≈ 20 MB/s, more than an hour of downtime for 100 GB), the data folders
+are only renamed. Downtime ≈ 1 minute. Steps:
+1. Beforehand, without downtime: `nodusctl node init <node> --existing-host --prepare` (everything except starting
+   Traefik).
+2. Trial run: `nodusctl node migrate <node> export --out /root/easypanel-export --confirm easypanel --move-data --dry-run`
+   (`ok_to_proceed`, `problems`; changes nothing).
+3. Switch-over: `export … --move-data` (pauses Easypanel's management and its Traefik → no deploys, ports free; stops
+   the apps cleanly; moves the folders into the bundle) → `nodusctl node init <node> --existing-host --during-migration`
+   → `import --bundle … --apply` (moves the data into the nodectl volume, starts) → check.
+4. Only then `uninstall --bundle … --confirm easypanel` (refuses as long as the data isn't in the volume).
+The way back until step 4: `resume --bundle …` – removes the nodectl app, moves the data back, starts Easypanel.
+Compose projects stay where they are (same project name → same volumes; only the project folder is copied,
+at most 500 MiB; bind mounts into Easypanel's folder outside the project rule out the fast path).
+The export takes over the certificates beforehand, before nodectl's Traefik starts; errors appear as `CERTS_NOT_TAKEN`.
+Not possible with database services or another disk (`MOVE_NOT_POSSIBLE` → normal path).
 
-## Ablauf (auf demselben Server)
-1. `inventory` (nur lesen): Dienste, Domains, Ports, Volumes, Env-Schlüssel (ohne Werte), Datenmenge.
-   Mit dem Menschen durchgehen – besonders `inventory.untouched` und alle Warnungen `FOREIGN_*`, `EASYPANEL_GIT_BUILDS`.
-2. `export --out /root/easypanel-export --confirm easypanel` → **Ausfall beginnt**: Datenbank-Dumps, Dienste stoppen,
-   Daten, App-Dateien, Zertifikate (`certs/easypanel-acme.json`) sichern. Abbruch jetzt noch möglich: `resume --bundle …`.
-3. `uninstall --bundle … --confirm easypanel` → prüft Prüfsummen, entfernt Easypanel, verlässt den Swarm, löscht
-   `/etc/easypanel`. Nie `docker system prune`. Mit fremden Swarm-Diensten nur `--keep-swarm`.
-4. `nctl node init <knoten>` – auf Servern mit anderen Containern `--existing-host`.
-5. `import --bundle … --apply` → Volumes zurück, Datenbanken zuerst, Zertifikate übernommen, Apps starten.
-6. `status`, `doctor`, Domains im Browser prüfen lassen.
+## Workflow (on the same server)
+1. `inventory` (read-only): services, domains, ports, volumes, env keys (without values), amount of data.
+   Go through it with the user – especially `inventory.untouched` and all warnings `FOREIGN_*`, `EASYPANEL_GIT_BUILDS`.
+2. `export --out /root/easypanel-export --confirm easypanel` → **downtime begins**: database dumps, stop services,
+   save data, app files, certificates (`certs/easypanel-acme.json`). Aborting is still possible now: `resume --bundle …`.
+3. `uninstall --bundle … --confirm easypanel` → verifies checksums, removes Easypanel, leaves the swarm, moves
+   `/etc/easypanel` to `/root/easypanel-etc.removed-<time>` (delete it only after a successful check). Never
+   `docker system prune`. With foreign swarm services only with `--keep-swarm`.
+4. `nodusctl node init <node>` – on servers with other containers `--existing-host`.
+5. `import --bundle … --apply` → volumes back, databases first, certificates taken over, apps start.
+6. `status`, `doctor`, have the user check the domains in the browser.
 
-Auf einen **neuen** Server: Export mit `--save-images`, Ordner kopieren, dort nach `init` den `import`.
+Onto a **new** server: export with `--save-images` (it also saves the images Easypanel built itself), copy the folder,
+then after `init` run `import` there.
 
-## Was wie übernommen wird
-- Swarm-Dienst `projekt_dienst` → App `projekt-dienst` mit Alias `projekt_dienst` (alte Hostnamen in `DATABASE_URL`
-  funktionieren weiter). Postgres/MySQL/MariaDB → `type = database`, Compose → `type = compose` mit altem Projektnamen.
-- Env-Werte, Command, Mounts, Ports, Limits, Healthchecks, Domains.
-- In Easypanel **gestoppte** Dienste werden importiert, aber nicht gestartet (als „war in Easypanel gestoppt“ markiert;
-  doctor/Watchdog lassen sie in Ruhe). Start später mit `app start`.
-- Eigene Weiterleitungen („Custom“-Routen auf eine URL) → `type = proxy`.
-- **Domain-Umleitungen** aus Easypanels eigener Traefik-Konfiguration (`custom.yaml`: Router → `redirectRegex` →
-  `noop@internal`) werden übernommen: zeigt die Zieldomain auf eine migrierte App, hängt die Umleitung als
-  `[[redirect]]` an dieser App, sonst entsteht je Zieldomain eine App `redirect-<ziel>` (`type = redirect`). Ihre
-  Zertifikate werden mit übernommen. Andere eigene Regeln nennt `CUSTOM_ROUTES_UNMAPPED` (von Hand nachbauen).
-- Compose-Dienste, die Easypanel als `<projekt>_<dienst>` anspricht, bekommen ihre Domain am Compose-Stack.
-- **Zertifikate** werden übernommen (`certs import --domains …`), das ACME-Konto von Easypanel nie – Traefik erneuert
-  später mit dem eigenen Konto. Ergebnis: HTTPS geht sofort, keine Let's-Encrypt-Limits. Lehnt Traefik die Datei ab,
-  wird automatisch der alte Stand wiederhergestellt (`CERTS_REJECTED`).
-- Nicht übernommen: Docker-Secrets/Configs, Replikas > 1 (ein Container), Easypanel-Backups und -Cronjobs.
+## What is taken over, and how
+- Swarm service `project_service` → app `project-service` with the alias `project_service` (old hostnames in
+  `DATABASE_URL` keep working). Postgres/MySQL/MariaDB → `type = database`, Compose → `type = compose` with the old
+  project name.
+- Env values, command, mounts, ports, limits, health checks, domains.
+- Services that are **stopped** in Easypanel are imported but not started (marked as "was stopped in Easypanel";
+  doctor/watchdog leave them alone). Start them later with `app start`.
+- Custom forwards ("Custom" routes to a URL) → `type = proxy`.
+- **Domain redirects** from Easypanel's own Traefik configuration (`custom.yaml`: router → `redirectRegex` →
+  `noop@internal`) are taken over: if the target domain points to a migrated app, the redirect is attached to that
+  app as `[[redirect]]`; otherwise an app `redirect-<target>` (`type = redirect`) is created for each target domain.
+  Their certificates are taken over as well. Other custom rules are listed under `CUSTOM_ROUTES_UNMAPPED` (rebuild
+  them by hand).
+- Compose services that Easypanel addresses as `<project>_<service>` get their domain on the Compose stack.
+- **Certificates** are taken over (`certs import --domains …`), Easypanel's ACME account never – Traefik renews
+  later with its own account. Result: HTTPS works immediately, no Let's Encrypt limits. If Traefik rejects the file,
+  the old state is restored automatically (`CERTS_REJECTED`).
+- Not taken over: Docker secrets/configs, replicas > 1 (one container), Easypanel backups and cron jobs.
 
-## GitHub-Deploys aus Easypanel
-Easypanel baut aus Git mit einem eigenen GitHub-Zugang (Token oder GitHub-App, in Easypanels Einstellungen). Das ist
-nicht das nodectl-Verfahren und wird **bewusst nicht übernommen** (Warnung `EASYPANEL_GIT_BUILDS`):
-1. Die von Easypanel gebauten Images (`easypanel/…`) laufen nach dem Import als `type = image` unverändert weiter –
-   kein Ausfall, aber kein Auto-Deploy mehr.
-2. Mit `--api-url https://<panel>/api --api-key-stdin` bei `inventory`/`export` schreibt die Migration das Repo als
-   auskommentierten Vorschlag in die App-Datei (`type = "dockerfile"`, `[source] repo/branch/path`).
-3. Umstellen je App: Kommentar übernehmen (`app add --stdin --force`), Lese-Schlüssel `repokey <app>` als Deploy-Key
-   ohne Schreibrecht ins Repo, `deploy`, dann Auto-Deploy per `nctl github-key <knoten> <app> --repo owner/name` +
-   Workflow `github/deploy.yml`.
-4. Bei GitHub aufräumen lassen: Easypanels Webhook im Repo, die Easypanel-GitHub-App bzw. den Token widerrufen.
-5. Baute Easypanel **ohne Dockerfile** (Nixpacks/Buildpacks; Hinweis in den `notes`): nodectl braucht ein Dockerfile im
-   Repo. Bis dahin läuft das alte Image weiter.
+## GitHub deploys from Easypanel
+Easypanel builds from Git with a GitHub access of its own (token or GitHub App, in Easypanel's settings). That is not
+how Nodus does it, and it is **deliberately not taken over** (warning `EASYPANEL_GIT_BUILDS`):
+1. The images built by Easypanel (`easypanel/…`) keep running unchanged after the import as `type = image` –
+   no downtime, but no more auto-deploy.
+2. With `--api-url https://<panel>/api --api-key-stdin` on `inventory`/`export`, the migration writes the repo into
+   the app file as a commented-out suggestion (`type = "dockerfile"`, `[source] repo/branch/path`).
+3. Switch each app over: take over the comment (`app add --stdin --force`), add the read key from `repokey <app>` to
+   the repo as a deploy key without write access, `deploy`, then set up auto-deploy (`apps.md`): the webhook with
+   `nodusctl github connect <node> <app>`, or a GitHub Action with
+   `nodusctl github-key <node> <app> --repo owner/name` + workflow `github/deploy.yml`.
+4. Have the user clean up at GitHub: Easypanel's webhook in the repo; revoke the Easypanel GitHub App or the token.
+5. If Easypanel built **without a Dockerfile** (Nixpacks/Buildpacks; a hint in the `notes`): nodectl needs a
+   Dockerfile in the repo. Until then the old image keeps running.
 
-## Erfahrungen aus echten Migrationen
-- Server mit fremden, produktiven Containern: Die Migration fasst nur Dienste unter `/etc/easypanel/projects` an;
-  `uninstall` prüft danach, dass alle vorher laufenden fremden Container noch laufen. Trotzdem vorher `inventory.untouched`
-  vorlegen und die Reihenfolge absprechen.
-- Ausfallzeit für Domains über Easypanels Traefik: wenige Minuten zwischen `uninstall` und Import (Zertifikate werden
-  übernommen, daher kein Warten auf Let's Encrypt).
-- Fremde Container danach optional übernehmen (`app adopt`, `apps.md`). Vorher prüfen, ob andere Container sie über den
-  **Containernamen** ansprechen (Name bleibt, IP ändert sich) – Home Assistant nutzte z. B. Host-IP-Adressen, also kein Problem.
-- Nach erfolgreichem Abschluss aufräumen lassen: `/root/easypanel-export` enthält `.env` im Klartext → löschen, sobald alles
-  läuft; `*-pre-nodectl`-Container nach 1–2 Tagen mit `app adopt-cleanup`; temporäre SSH-Schlüssel entfernen.
-- Dienste außerhalb Docker (z. B. ein pm2-Node-Dienst auf eigenem Port, NFS): Die Migration lässt sie in Ruhe, aber ein
-  `init` ohne `--existing-host` würde sie per ufw abschneiden – `init` bricht dann mit `HOST_SERVICES_EXPOSED` ab.
-  Auf solchen Servern `--existing-host` oder gezielt `--allow-port`.
-- Leere Easypanel-Installation (nur Panel): `inventory` meldet `NOTHING_FOUND`; export → uninstall → init → import dauert
-  wenige Minuten. Die Panel-Domain hat danach keine Route mehr.
-- Neuere Easypanel-Versionen schreiben `Host("domain")` statt ``Host(`domain`)`` – beides wird erkannt. Zeigt
-  `inventory` bei Diensten mit Domain trotzdem `domains: []`, vor dem Export stoppen und prüfen.
-- **Easypanel-Volumes als Verweis:** Easypanel legt Volumes oft als lokale „bind“-Volumes an, deren Daten unter
-  `/etc/easypanel/projects/<projekt>/<dienst>/volumes/…` liegen; das Docker-Volume ist leer, sobald der Dienst steht.
-  Die Migration kopiert deshalb den Ordner selbst, bricht den Export ab, wenn Daten zwischen Bestandsaufnahme und
-  Kopie „verschwinden“ (`DATA_VANISHED`, Dienste starten automatisch wieder), und `uninstall` verschiebt `/etc/easypanel`
-  nach `/root/easypanel-etc.removed-<zeit>`, statt es zu löschen. Erst nach erfolgreicher Prüfung löschen lassen.
-  Immer vor `uninstall`: Archivgröße im Export mit der Datenmenge der Bestandsaufnahme vergleichen.
-- **Dienste außerhalb Docker (z. B. produktive Datenbank):** `init` installiert nur fehlende Pakete und schaltet
-  `needrestart` ab – frühere Versionen haben vorhandene Pakete aktualisiert, und Ubuntu hat danach Dienste neu gestartet.
-  Trotzdem den Dienst vor und nach jedem Schritt prüfen und als Knotenregel festhalten.
-- Kein Backup-Ziel? `status` meldet `BACKUP_NOT_CONFIGURED` – bewusst akzeptieren oder einrichten (`move-backup.md`).
-- **Compose-Projekte mit Easypanel-Netz:** Hängt ein Compose-Dienst am externen Netz `easypanel-<projekt>`, damit andere
-  Apps ihn erreichen (z. B. n8n → Sandbox-API), ersetzt der Import das Netz durch `edge` (Warnung
-  `COMPOSE_NETWORK_SWITCHED`, Original als `<datei>.easypanel`). Aliase bleiben erhalten. Danach aus der anderen App
-  prüfen, ob der Name auflöst.
-- **Einmal-Dienste in Compose** (andere warten mit `service_completed_successfully`, z. B. Zertifikate erzeugen):
-  nodectl setzt bei ihnen keine Neustart-Regel und zählt sie nach Ende mit Code 0 als erledigt (ab 0.8.6). Mit älteren Versionen startete der Dienst endlos neu und
-  `compose up` wartete ohne Ende.
-- **Easypanel-Sicherungen unter `/etc/easypanel/backups`** landen mit im Konfigurations-Archiv des Exports und
-  verlängern die Vorbereitung (Beispiel: 5,9 GB ≈ 5 Minuten, ohne Ausfall – die Dienste laufen dabei noch).
+## Lessons from real migrations
+- Server with foreign production containers: the migration touches only services under `/etc/easypanel/projects`;
+  afterwards `uninstall` checks that all foreign containers that ran before are still running. Still, present
+  `inventory.untouched` beforehand and agree on the order.
+- Downtime for domains behind Easypanel's Traefik: a few minutes between `uninstall` and import (the certificates are
+  taken over, so no waiting for Let's Encrypt).
+- Optionally adopt foreign containers afterwards (`app adopt`, `apps.md`). Check first whether other containers
+  address them by their **container name** (the name stays, the IP changes) – Home Assistant, for example, used host
+  IP addresses, so no problem.
+- After a successful migration, have things cleaned up: `/root/easypanel-export` contains `.env` files in plain
+  text → delete it as soon as everything runs; `*-pre-nodectl` containers after 1–2 days with `app adopt-cleanup`;
+  remove temporary SSH keys.
+- Services outside Docker (e.g. a pm2 Node service on a port of its own, NFS): the migration leaves them alone, but
+  an `init` without `--existing-host` would cut them off with ufw – `init` then stops with `HOST_SERVICES_EXPOSED`.
+  On such servers use `--existing-host` or a targeted `--allow-port`.
+- Empty Easypanel installation (panel only): `inventory` reports `NOTHING_FOUND`; export → uninstall → init → import
+  takes a few minutes. The panel domain has no route afterwards.
+- Newer Easypanel versions write `Host("domain")` instead of ``Host(`domain`)`` – both are recognized. If `inventory`
+  still shows `domains: []` for services with a domain, stop before the export and check.
+- **Easypanel volumes as references:** Easypanel often creates volumes as local "bind" volumes whose data lives under
+  `/etc/easypanel/projects/<project>/<service>/volumes/…`; the Docker volume is empty once the service runs.
+  The migration therefore copies the folder itself, aborts the export if data "vanishes" between inventory and
+  copy (`DATA_VANISHED`, the services start again automatically), and `uninstall` moves `/etc/easypanel`
+  to `/root/easypanel-etc.removed-<time>` instead of deleting it. Have it deleted only after a successful check.
+  Always before `uninstall`: compare the archive size in the export with the amount of data in the inventory.
+- **Services outside Docker (e.g. a production database):** `init` installs only missing packages and switches off
+  `needrestart` – earlier versions upgraded existing packages, and Ubuntu then restarted services.
+  Still check the service before and after every step, and record it as a node rule.
+- No backup target? `status` reports `BACKUP_NOT_CONFIGURED` – accept it deliberately or set one up (`move-backup.md`).
+- **Compose projects with an Easypanel network:** if a Compose service is attached to the external network
+  `easypanel-<project>` so that other apps can reach it (e.g. n8n → a sandbox API), the import replaces the network
+  with `edge` (warning `COMPOSE_NETWORK_SWITCHED`, the original is kept as `<file>.easypanel`). Aliases are kept.
+  Afterwards check from the other app that the name resolves.
+- **One-off services in Compose** (others wait for them with `service_completed_successfully`, e.g. to create
+  certificates): nodectl sets no restart policy for them and counts them as done once they exit with code 0 (since
+  0.8.6). With older versions the service restarted endlessly and `compose up` waited forever.
+- **Easypanel backups under `/etc/easypanel/backups`** end up in the configuration archive of the export as well and
+  make the preparation longer (example: 5.9 GB ≈ 5 minutes, without downtime – the services are still running then).

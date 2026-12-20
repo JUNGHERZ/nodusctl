@@ -1,69 +1,84 @@
-# Knoten einrichten
+# Setting up nodes
 
-## Neuer Server (frisches Ubuntu)
-1. Der Mensch braucht Root-Zugang per SSH-Schlüssel. Abweichender Port (Portweiterleitung, externe Firewall):
-   den **von außen** erreichbaren Port angeben.
-2. `nctl node add <name> --host <ip|dns> [--port 22] --email <mail-für-lets-encrypt>`
-3. `nctl node init <name> --async` → `nctl node job <name> <job-id>` bis `state: done`.
-4. `nctl <name> status` und `nctl <name> doctor`.
+## The client on your computer
+`npm install -g @jungherz-de/nodusctl` (Node.js 20 or later, Python 3.9 or later with `ssh` and `scp`) installs the
+commands `nodusctl` and its short form `nodus`. Without npm: run `./nodusctl` from a checkout of the repository.
+The node list is `~/.config/nodectl/nodes.json` (`NCTL_CONFIG` picks another file).
+Python versions: the client needs 3.9 or later; `nodectl` on the node needs 3.10 or later (standard library only; on
+3.10 also `python3-tomli`, which `init` installs); the local MCP server needs 3.10 or later (`mcp.md`).
 
-`init` (idempotent, darf wiederholt werden) installiert nur fehlende Pakete, aktualisiert keine vorhandenen und
-verhindert automatische Dienst-Neustarts durch `needrestart`. Es richtet ein: Docker + Compose (nur falls fehlend), Benutzer `nodectl`
-(Docker-Gruppe, kein sudo), `/opt/nodectl`, Traefik v3.6 mit Let's Encrypt (HTTP-Challenge), Netz `edge`, Helper-Image,
-Timer für Backup (täglich, ohne Ziel inaktiv), Metriken (5 min) und Watchdog (2 min). Außerdem – abschaltbar –
-ufw (SSH-Ports aus der laufenden sshd-Konfiguration, 80, 443), SSH ohne Passwort, automatische Sicherheitsupdates.
-Optionen: `--backup-time 03:15`, `--no-firewall`, `--no-ssh-hardening`, `--no-auto-updates`, `--allow-port <port>`.
+## New server (fresh Ubuntu 22.04 or 24.04)
+1. The user needs root access with an SSH key. Different port (port forwarding, external firewall): give the port
+   that is reachable **from outside**.
+2. `nodusctl node add <name> --host <ip|dns> [--port 22] --email <email-for-lets-encrypt>`. Node names that are
+   nodusctl commands (`node`, `mcp`, `all`, `app`, `env`, `github`, `version`, `help`, …) or start with `-` are
+   refused.
+3. `nodusctl node init <name> --async` → `nodusctl node job <name> <job-id>` until `state: done`.
+4. `nodusctl <name> status` and `nodusctl <name> doctor`.
 
-## Bestehender Server mit laufenden Containern
-`init` bricht ab, **bevor** es etwas ändert, wenn es Probleme sieht:
-- `EASYPANEL_DETECTED` → Migration vorschlagen (`migration.md`).
-- `EXISTING_WORKLOAD` (fremde Container) → mit dem Menschen klären; dann `--existing-host`
-  (= keine Firewall-, SSH- oder Update-Änderungen). Fremde Container bleiben unberührt.
-- `PORT_IN_USE` (80/443 belegt) → wer belegt sie? Erst danach weiter.
-- `NAME_CONFLICT` → Container/Netz namens `traefik`/`edge` existiert schon.
-- `HOST_SERVICES_EXPOSED` → Dienste außerhalb Docker (pm2/Node, NFS, Datenbanken …) lauschen öffentlich und würden
-  durch ufw gesperrt. Mit dem Menschen klären: `--allow-port <port>` je Dienst, der erreichbar bleiben soll, oder
-  `--existing-host` (Firewall bleibt, wie sie ist).
+`init` (idempotent, may be repeated) installs only missing packages, upgrades no existing ones and prevents automatic
+service restarts by `needrestart`. It sets up: Docker + Compose (only if missing), user `nodectl` (docker group, no
+sudo), `/opt/nodectl`, Traefik v3.6 with Let's Encrypt (HTTP challenge), network `edge`, helper image, timers for
+backup (daily, inactive without a target), metrics (5 min) and watchdog (2 min). Also – each can be switched off –
+ufw (SSH ports from the running sshd configuration, 80, 443), SSH without password login, automatic security updates.
+Options: `--backup-time 03:15`, `--no-firewall`, `--no-ssh-hardening`, `--no-auto-updates`, `--allow-port <port>`.
 
-Danach kann der Mensch vorhandene Container einzeln übernehmen (`apps.md` → Übernahme).
+## Existing server with running containers
+`init` stops **before** it changes anything when it sees problems:
+- `EASYPANEL_DETECTED` → suggest a migration (`migration.md`).
+- `EXISTING_WORKLOAD` (foreign containers) → clarify with the user; then `--existing-host`
+  (= no changes to firewall, SSH or updates). Foreign containers stay untouched.
+- `PORT_IN_USE` (80/443 taken) → who uses them? Only continue after that is clear.
+- `NAME_CONFLICT` → a container named `traefik` that nodectl doesn't manage exists already (an existing network
+  `edge` is reused).
+- `HOST_SERVICES_EXPOSED` → services outside Docker (pm2/Node, NFS, databases …) listen publicly and would be blocked
+  by ufw. Clarify with the user: `--allow-port <port>` for each service that must stay reachable, or
+  `--existing-host` (the firewall stays as it is).
 
-## Aktualisieren
-`nctl node update <k> [--ssh-banner]` (root): neues nodectl (altes bleibt als `nodectl.prev`), Leitfaden und Hinweise –
-ohne Docker, Traefik oder Firewall anzufassen. Vorher bei Produktivknoten `plan` je App mit der neuen Version vergleichen.
+Afterwards the user can adopt existing containers one by one (`apps.md` → Adopting existing containers).
 
-## Hinweise für fremde Agenten und Knotenregeln
-Jeder Knoten weist auf sich hin, damit andere KI-Chats oder Agenten nodectl nutzen statt Docker direkt:
-- `/AGENTS.md` (auch `/root/AGENTS.md`, `/home/nodectl/AGENTS.md`; Datei in `/opt/nodectl/notice/`): Regeln für Agenten + Knotenregeln.
-- Login-Meldung (MOTD) mit Kurzfassung und Knotenregeln.
-- Optional SSH-Banner (`--ssh-banner`): erscheint vor dem Login, auch bei einzelnen SSH-Befehlen (stderr) – ohne
-  Knotenregeln, weil ihn jeder sieht. nctl und der Konnektor blenden ihn aus.
-- `nodectl guide [thema]` liefert den Leitfaden vom Knoten selbst; `nodectl guide --install ~/.claude/skills/nodectl`
-  installiert ihn für Claude Code. `nodectl describe` enthält `for_agents`.
-- **Knotenregeln:** `printf '…' | nctl <k> rules set` (Markdown, max. 4000 Zeichen), `rules show`,
-  `rules clear --confirm rules`. Erscheinen in `/AGENTS.md`, Login-Meldung, `status` (`node.rules`) und im Konnektor.
-  Beispiel: „Port 8420 gehört dem Release-Agent (pm2) – nicht anfassen; ufw nicht einschalten.“
-- Ruft root `nodectl` auf, läuft es automatisch als Benutzer `nodectl` (Dateien bleiben richtig zugeordnet).
+## Updating
+`nodusctl node update <node> [--ssh-banner]` (root): new nodectl (the old one stays as `nodectl.prev`), guide and
+notices – without touching Docker, Traefik or the firewall. On production nodes, compare `plan` for each app with the
+new version first. Nodes set up with nodectl 0.12 are updated the same way.
 
-## Nach der Einrichtung
-- **Link-Domain** für Einmal-Links (nötig für `.env` über den Browser): richtet sich selbst ein. `init`/`node update`
-  nehmen den Namen, unter dem nctl den Knoten erreicht (z. B. `node-1.example.com`), wenn sein DNS auf den Server zeigt
-  (bei NAT: dieselbe Adresse wie eine Domain, für die der Server schon ein Zertifikat hat). Sonst DNS-Eintrag setzen und
-  `config set link_domain <domain>` (MCP: `node_settings`); `config set link_domain auto` prüft erneut, `off` schaltet ab.
-- **Backup-Ziel** einrichten (`move-backup.md`), sonst meldet `status` `BACKUP_NOT_CONFIGURED`.
-- Weitere Einstellungen: `config set alerts.<name> <prozent>`, `config set metrics_retention_days 14`,
+## Notices for foreign agents and node rules
+Every node points to itself, so that other AI chats or agents use nodectl instead of Docker directly:
+- `/AGENTS.md` (also `/root/AGENTS.md`, `/home/nodectl/AGENTS.md`; the file is in `/opt/nodectl/notice/`): rules for
+  agents + node rules.
+- Login message (MOTD) with a summary and the node rules.
+- Optional SSH banner (`--ssh-banner`): appears before the login, also for single SSH commands (stderr) – without the
+  node rules, because everyone sees it. nodusctl and the connector hide it.
+- `nodectl guide [topic]` returns the guide from the node itself; `nodectl guide --install ~/.claude/skills/nodus`
+  installs it for Claude Code. `nodectl describe` contains `for_agents`.
+- **Node rules:** `printf '…' | nodusctl <node> rules set` (Markdown, max. 4000 characters), `rules show`,
+  `rules clear --confirm rules`. They appear in `/AGENTS.md`, the login message, `status` (`node.rules`) and in the
+  connector. Example: "Port 8420 belongs to the release agent (pm2) – don't touch it; don't turn on ufw."
+- If root calls `nodectl`, it runs as the user `nodectl` automatically (files keep the right owner).
+
+## After setup
+- **Link domain** for one-time links (needed for `.env` through the browser): sets itself up. `init`/`node update`
+  take the name under which nodusctl reaches the node (e.g. `node-1.example.com`) if its DNS points to the server
+  (with NAT: the same address as a domain for which the server already has a certificate). Otherwise set a DNS record
+  and `config set link_domain <domain>` (MCP: `node_settings`); `config set link_domain auto` checks again, `off`
+  turns it off.
+- Set up a **backup target** (`move-backup.md`), otherwise `status` reports `BACKUP_NOT_CONFIGURED`.
+- More settings: `config set alerts.<name> <percent>`, `config set metrics_retention_days 14`,
   `config set watchdog false`.
 
-## DNS und Zertifikate
-- Jede Domain einer App braucht einen A-/AAAA-Record auf den Knoten. Traefik holt das Zertifikat beim ersten Aufruf;
-  Port 80 muss von außen erreichbar sein. `doctor` prüft DNS je Domain.
-- Zertifikate ansehen: `certs ls` (Resttage). Läuft eins ab, ohne erneuert zu werden: `doctor` → meist DNS oder Port 80.
-- Let's-Encrypt-Limits: bei Tests nicht wiederholt neue Domains anlegen und löschen.
+## DNS and certificates
+- Every domain of an app needs an A/AAAA record pointing to the node. Traefik gets the certificate on the first
+  request; port 80 must be reachable from outside. `doctor` checks DNS for each domain.
+- View certificates: `certs ls` (days left). If one runs out without being renewed: `doctor` → usually DNS or port 80.
+- Let's Encrypt limits: when testing, don't create and delete new domains again and again.
 
-## Firewall und Dienste auf dem Host
-Docker-Ports (`[[port]]`) umgehen ufw – deshalb warnt `plan` mit `PORT_PUBLIC`; nur lokal: `127.0.0.1:5432:5432`.
-Umgekehrt blockiert ufw Verbindungen **aus Containern zum Host** (Host-Netz-Apps mit Domain, proxy-Apps auf
-`host.docker.internal`). `doctor` meldet das als `app.<app>.route` und nennt die passende ufw-Regel für das edge-Netz.
+## Firewall and services on the host
+Docker ports (`[[port]]`) bypass ufw – that is why `plan` warns with `PORT_PUBLIC`; local only: `127.0.0.1:5432:5432`.
+The other way round, ufw blocks connections **from containers to the host** (host-network apps with a domain, proxy
+apps pointing to `host.docker.internal`). `doctor` reports this as `app.<app>.route` and names the matching ufw rule
+for the edge network.
 
-## Mehrere Knoten
-`nctl node ls` zeigt alle. `nctl all status` / `nctl all metrics` liefern ein kombiniertes JSON. Über den Konnektor
-heißen die Knoten wie in seiner Konfiguration (`nodes_list`); neue Knoten bindet der Mensch dort an (`mcp.md`).
+## Several nodes
+`nodusctl node ls` shows all of them. `nodusctl all status` / `nodusctl all metrics` return one combined JSON.
+Through the connector, the nodes have the names from its configuration (`nodes_list`); the user connects new nodes
+there (`mcp.md`).
