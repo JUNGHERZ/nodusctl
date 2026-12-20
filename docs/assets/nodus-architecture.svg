@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 700" width="1000" height="700" role="img" aria-label="How Nodus is built">
+<title>How Nodus is built</title>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2EC4B6"/></marker><marker id="arrow-back" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#2EC4B6"/></marker></defs>
+<rect width="1000" height="700" rx="18" fill="#0B2545"/>
+<text x="30" y="38" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#2EC4B6" text-anchor="start" letter-spacing="1.6">CONTROL</text>
+<text x="30" y="188" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#2EC4B6" text-anchor="start" letter-spacing="1.6">ACCESS</text>
+<text x="30" y="338" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#2EC4B6" text-anchor="start" letter-spacing="1.6">NODES</text>
+<rect x="30" y="52" width="200" height="80" rx="12" fill="#12335C" stroke="#2A4E7A" stroke-width="1.2"/>
+<text x="46" y="79" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="15.5" font-weight="700" fill="#FFFFFF" text-anchor="start">You</text>
+<text x="46" y="100" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#B8CCE0" text-anchor="start">in a terminal</text>
+<rect x="260" y="52" width="270" height="80" rx="12" fill="#12335C" stroke="#2A4E7A" stroke-width="1.2"/>
+<text x="276" y="79" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="15.5" font-weight="700" fill="#FFFFFF" text-anchor="start">Your agent</text>
+<text x="276" y="100" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#B8CCE0" text-anchor="start">Claude Code · Codex</text>
+<text x="276" y="118" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#B8CCE0" text-anchor="start">skill + shell or MCP</text>
+<rect x="560" y="52" width="230" height="80" rx="12" fill="#12335C" stroke="#2A4E7A" stroke-width="1.2"/>
+<text x="576" y="79" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="15.5" font-weight="700" fill="#FFFFFF" text-anchor="start">claude.ai · Open WebUI</text>
+<text x="576" y="100" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#B8CCE0" text-anchor="start">connectors, teams</text>
+<rect x="820" y="52" width="150" height="80" rx="12" fill="#12335C" stroke="#2A4E7A" stroke-width="1.2"/>
+<text x="836" y="79" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="15.5" font-weight="700" fill="#FFFFFF" text-anchor="start">Monitoring</text>
+<text x="836" y="100" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#B8CCE0" text-anchor="start">Uptime Kuma,</text>
+<text x="836" y="118" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#B8CCE0" text-anchor="start">Prometheus &amp; co.</text>
+<rect x="30" y="202" width="320" height="100" rx="12" fill="#12335C" stroke="#2A4E7A" stroke-width="1.2"/>
+<text x="46" y="229" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="15.5" font-weight="700" fill="#FFFFFF" text-anchor="start">nodusctl</text>
+<text x="46" y="250" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#B8CCE0" text-anchor="start">on your computer</text>
+<text x="46" y="268" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#B8CCE0" text-anchor="start">node list · root steps</text>
+<text x="46" y="286" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#B8CCE0" text-anchor="start">moves and copies across nodes</text>
+<rect x="380" y="202" width="320" height="100" rx="12" fill="#12335C" stroke="#2A4E7A" stroke-width="1.2"/>
+<text x="396" y="229" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="15.5" font-weight="700" fill="#FFFFFF" text-anchor="start">MCP server</text>
+<text x="396" y="250" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#B8CCE0" text-anchor="start">stdio on your computer, or HTTP</text>
+<text x="396" y="268" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#B8CCE0" text-anchor="start">in a container on a node</text>
+<text x="396" y="286" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#B8CCE0" text-anchor="start">one connector for all nodes</text>
+<rect x="42" y="364" width="670" height="200" rx="12" fill="none" stroke="#2A4E7A" stroke-width="1"/>
+<rect x="30" y="352" width="670" height="200" rx="14" fill="#0F2D52" stroke="#2EC4B6" stroke-width="1.5"/>
+<text x="50" y="380" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="15.5" font-weight="700" fill="#FFFFFF" text-anchor="start">node</text>
+<text x="100.0" y="380" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12" font-weight="500" fill="#B8CCE0" text-anchor="start">Ubuntu 22.04 / 24.04 · user nodectl</text>
+<rect x="50" y="394" width="200" height="140" rx="12" fill="#163B66" stroke="#2A4E7A" stroke-width="1.2"/>
+<text x="66" y="422" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="18" font-weight="600" fill="#2EC4B6" text-anchor="start">nodectl</text>
+<text x="66" y="446" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#B8CCE0" text-anchor="start">app file → plan → apply</text>
+<text x="66" y="465" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#B8CCE0" text-anchor="start">Docker Compose per app</text>
+<text x="66" y="484" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#B8CCE0" text-anchor="start">one JSON object per call</text>
+<rect x="265" y="394" width="200" height="140" rx="12" fill="#163B66" stroke="#2A4E7A" stroke-width="1.2"/>
+<text x="281" y="421" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="15.5" font-weight="700" fill="#FFFFFF" text-anchor="start">Traefik</text>
+<text x="281" y="442" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#B8CCE0" text-anchor="start">Let's Encrypt · 80/443</text>
+<rect x="281" y="486" width="52" height="26" rx="7" fill="#FF7A3D"/>
+<text x="307" y="503.5" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#0B2545" text-anchor="middle">shop</text>
+<rect x="341" y="486" width="46" height="26" rx="7" fill="none" stroke="#8FA9C4" stroke-width="1.2"/>
+<text x="364" y="503.5" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#DDE8F3" text-anchor="middle">api</text>
+<rect x="395" y="486" width="46" height="26" rx="7" fill="none" stroke="#8FA9C4" stroke-width="1.2"/>
+<text x="418" y="503.5" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#DDE8F3" text-anchor="middle">db</text>
+<rect x="480" y="394" width="200" height="140" rx="12" fill="#163B66" stroke="#2A4E7A" stroke-width="1.2"/>
+<text x="496" y="421" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="15.5" font-weight="700" fill="#FFFFFF" text-anchor="start">On the node</text>
+<text x="496" y="444" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#B8CCE0" text-anchor="start">.env files (600)</text>
+<text x="496" y="463" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#B8CCE0" text-anchor="start">state · audit.log</text>
+<text x="496" y="482" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#B8CCE0" text-anchor="start">timers: watchdog,</text>
+<text x="496" y="501" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#B8CCE0" text-anchor="start">metrics, backups</text>
+<rect x="730" y="352" width="240" height="90" rx="12" fill="#12335C" stroke="#2A4E7A" stroke-width="1.2"/>
+<text x="746" y="379" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="15.5" font-weight="700" fill="#FFFFFF" text-anchor="start">You, in a browser</text>
+<text x="746" y="400" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#B8CCE0" text-anchor="start">one-time link: secrets</text>
+<text x="746" y="418" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#B8CCE0" text-anchor="start">straight into .env</text>
+<rect x="730" y="462" width="240" height="90" rx="12" fill="#12335C" stroke="#2A4E7A" stroke-width="1.2"/>
+<text x="746" y="489" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="15.5" font-weight="700" fill="#FFFFFF" text-anchor="start">GitHub</text>
+<text x="746" y="510" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#B8CCE0" text-anchor="start">signed webhook:</text>
+<text x="746" y="528" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#B8CCE0" text-anchor="start">a deploy on every push</text>
+<rect x="30" y="598" width="670" height="84" rx="12" fill="#12335C" stroke="#2A4E7A" stroke-width="1.2"/>
+<text x="46" y="624" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="15.5" font-weight="700" fill="#FFFFFF" text-anchor="start">another node</text>
+<text x="46" y="646" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#B8CCE0" text-anchor="start">Garage S3: a bucket and a key for each node</text>
+<text x="46" y="665" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#B8CCE0" text-anchor="start">app move: data, backups, DNS records and webhook follow</text>
+<line x1="130" y1="132" x2="130" y2="200" stroke="#2EC4B6" stroke-width="1.6" marker-end="url(#arrow)"/>
+<text x="138" y="172" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#8FE3DA" text-anchor="start">commands</text>
+<line x1="330" y1="132" x2="262" y2="200" stroke="#2EC4B6" stroke-width="1.6" marker-end="url(#arrow)"/>
+<text x="288" y="168" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#8FE3DA" text-anchor="end">shell</text>
+<line x1="460" y1="132" x2="520" y2="200" stroke="#2EC4B6" stroke-width="1.6" marker-end="url(#arrow)"/>
+<text x="498" y="166" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#8FE3DA" text-anchor="start">stdio</text>
+<line x1="640" y1="132" x2="640" y2="200" stroke="#2EC4B6" stroke-width="1.6" marker-end="url(#arrow)"/>
+<text x="648" y="172" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#8FE3DA" text-anchor="start">HTTPS + token</text>
+<line x1="700" y1="246" x2="818" y2="132" stroke="#2EC4B6" stroke-width="1.6" marker-end="url(#arrow)"/>
+<text x="770" y="214" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#8FE3DA" text-anchor="start">status address</text>
+<line x1="190" y1="302" x2="190" y2="350" stroke="#2EC4B6" stroke-width="1.6" marker-end="url(#arrow)"/>
+<text x="198" y="331" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#8FE3DA" text-anchor="start">SSH · your key</text>
+<line x1="540" y1="302" x2="540" y2="350" stroke="#2EC4B6" stroke-width="1.6" marker-end="url(#arrow)"/>
+<text x="548" y="331" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#8FE3DA" text-anchor="start">SSH · gateway key: read | operate | full</text>
+<line x1="730" y1="397" x2="702" y2="397" stroke="#2EC4B6" stroke-width="1.6" marker-end="url(#arrow)"/>
+<line x1="730" y1="507" x2="702" y2="507" stroke="#2EC4B6" stroke-width="1.6" marker-end="url(#arrow)"/>
+<line x1="365" y1="554" x2="365" y2="596" stroke="#2EC4B6" stroke-width="1.6" marker-end="url(#arrow)" marker-start="url(#arrow-back)"/>
+<text x="375" y="580" font-family="Manrope, 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#8FE3DA" text-anchor="start">backups · app move</text>
+</svg>
