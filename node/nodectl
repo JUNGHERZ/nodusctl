@@ -33,6 +33,10 @@ EXIT_OK, EXIT_ERR, EXIT_USAGE, EXIT_CONFIRM = 0, 1, 2, 3
 # state "stopped" of an app that `app move` is preparing on its target node; nodectl < 1.0 wrote the German value
 MOVE_PENDING = "move in progress"
 MOVE_PENDING_ALL = (MOVE_PENDING, "Umzug läuft")
+# first line of each .env file nodectl writes; env_hash() reads the header of nodectl < 1.0 as equal, so an unchanged
+# .env keeps its hash across the update (no restart just because the comment line changed)
+ENV_HEADER = "# verwaltet von nodectl – nicht von Hand bearbeiten\n"
+ENV_HEADER_V0 = "# verwaltet von nodectl – nicht von Hand bearbeiten\n"
 
 
 # --------------------------------------------------------------------------- output
@@ -345,7 +349,7 @@ def read_env_meta(app: str) -> dict:
 
 
 def write_env(app: str, values: dict[str, str], touched: list[str], removed: list[str] = ()) -> None:
-    body = "# verwaltet von nodectl – nicht von Hand bearbeiten\n" + "".join(
+    body = ENV_HEADER + "".join(
         f"{k}={_quote(v)}\n" for k, v in sorted(values.items()))
     atomic_write(env_path(app), body, 0o600)
     meta = read_env_meta(app)
@@ -1026,7 +1030,12 @@ def model_hash(model: dict) -> str:
 
 def env_hash(app: str) -> str | None:
     p = env_path(app)
-    return hashlib.sha256(p.read_bytes()).hexdigest()[:16] if p.exists() else None
+    if not p.exists():
+        return None
+    data = p.read_bytes()
+    if data.startswith(ENV_HEADER.encode()):
+        data = ENV_HEADER_V0.encode() + data[len(ENV_HEADER.encode()):]
+    return hashlib.sha256(data).hexdigest()[:16]
 
 
 def ensure_edge_network() -> None:
