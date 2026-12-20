@@ -22,7 +22,7 @@ while [[ $# -gt 0 ]]; do
     --allow-port) ALLOW_PORTS="$ALLOW_PORTS $2"; shift 2;;   # service outside Docker that ufw should keep open
     --skill) SKILL_SRC="$2"; shift 2;;
     --update) UPDATE=1; shift;;          # update only nodectl, the guide and the notices
-    --domain) NODE_DOMAIN="$2"; shift 2;;  # name nctl uses to reach the node (candidate for one-time links)
+    --domain) NODE_DOMAIN="$2"; shift 2;;  # name nodusctl uses to reach the node (candidate for one-time links)
     --ssh-banner) SSH_BANNER=1; shift;;
     --no-ssh-banner) SSH_BANNER=0; BANNER_REMOVE=1; shift;;
     *) echo "{\"ok\":false,\"command\":\"node.init\",\"error\":{\"code\":\"USAGE\",\"message\":\"unknown arg $1\"}}"; exit 2;;
@@ -200,7 +200,7 @@ print(json.dumps({"ok": True, "command": "node.update", "node": socket.gethostna
                            "previous": "/usr/local/bin/nodectl.prev",
                            "link_domain": os.environ.get("LINK_DOMAIN") or None,
                            "agent_notice": ["/AGENTS.md", "login message (/etc/update-motd.d/60-nodectl)"] + (["SSH banner"] if sys.argv[1] == "1" else []),
-                           "next": ["nctl <node> rules set < rules.md", "nctl <node> status"]}, "warnings": []}))
+                           "next": ["nodusctl <node> rules set < rules.md", "nodusctl <node> status"]}, "warnings": []}))
 PY
   exit 0
 fi
@@ -214,7 +214,7 @@ if [[ $PREPARE -eq 1 || $DURING_MIG -eq 1 ]] && [[ $EXISTING -eq 0 ]]; then
   exit 2
 fi
 if [[ $PREPARE -eq 0 && $DURING_MIG -eq 0 ]] && { [[ -d /etc/easypanel ]] || { command -v docker >/dev/null && docker service inspect easypanel >/dev/null 2>&1; }; }; then
-  echo '{"ok":false,"command":"node.init","error":{"code":"EASYPANEL_DETECTED","message":"Easypanel runs on this server. init would compete with its Traefik for ports 80/443; nothing was changed.","hint":"Migrate first: nctl node migrate <node> inventory → export → uninstall, then init, then import --apply"}}'
+  echo '{"ok":false,"command":"node.init","error":{"code":"EASYPANEL_DETECTED","message":"Easypanel runs on this server. init would compete with its Traefik for ports 80/443; nothing was changed.","hint":"Migrate first: nodusctl node migrate <node> inventory → export → uninstall, then init, then import --apply"}}'
   exit 1
 fi
 # Other containers on the host? Then only with --existing-host (firewall, SSH and updates stay untouched)
@@ -492,6 +492,6 @@ print(json.dumps({"ok": True, "command": "node.init", "node": socket.gethostname
                            **({"prepared": True, "traefik": "pulled, not started (the ports still belong to Easypanel)"}
                               if os.environ.get("PREPARE") == "1" else {}),
                            "next": (["Switch-over: migrate export --move-data → init --existing-host --during-migration → import --apply → uninstall"]
-                                    if os.environ.get("PREPARE") == "1" else ["nctl <node> status", "nctl <node> backup target set …"])},
+                                    if os.environ.get("PREPARE") == "1" else ["nodusctl <node> status", "nodusctl <node> backup target set …"])},
                   "warnings": []}))
 PY

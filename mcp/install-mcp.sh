@@ -61,7 +61,7 @@ ndc() { runuser -u nodectl -- nodectl "$@"; }           # nodectl as its own use
 ok_json() { python3 -c 'import json,sys; d=json.loads(sys.stdin.read().strip().splitlines()[-1]); sys.exit(0 if d.get("ok") else 1)'; }
 
 [[ $EUID -eq 0 ]] || fail NOT_ROOT "Run as root" "sudo bash install-mcp.sh …"
-command -v nodectl >/dev/null && id nodectl >/dev/null 2>&1 || fail NODECTL_MISSING "nodectl is not set up here" "first: nctl node init <node>"
+command -v nodectl >/dev/null && id nodectl >/dev/null 2>&1 || fail NODECTL_MISSING "nodectl is not set up here" "first: nodusctl node init <node>"
 [[ "$SCOPE" =~ ^(read|operate|full)$ ]] || fail USAGE "--scope read|operate|full"
 [[ "$PORT" =~ ^[0-9]{2,5}$ ]] || fail USAGE "--port expects a number"
 [[ -z "$DOMAIN" || "$DOMAIN" =~ ^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || fail USAGE "Invalid domain $DOMAIN"
@@ -166,7 +166,7 @@ node, pub, key, scope, ip = sys.argv[1:]
 frm = f" --from {ip}" if ip else ""
 print(json.dumps({"ok": True, "command": "install-mcp.add-node", "data": {
   "node": node, "public_key": pub,
-  "next": [f"On your computer: echo '{pub}' | nctl {node} gatewaykey add {key} --scope {scope}{frm}",
+  "next": [f"On your computer: echo '{pub}' | nodusctl {node} gatewaykey add {key} --scope {scope}{frm}",
            "Then in the connector: nodes_list(check=true)"],
   "note": "Until the key is added there, the node reports SSH_FAILED."}}))
 PY
@@ -175,7 +175,7 @@ PY
 fi
 
 # --------------------------------------------------------------------------- install
-docker network inspect edge >/dev/null 2>&1 || fail EDGE_MISSING "Docker network edge is missing" "nctl node init <node> --existing-host"
+docker network inspect edge >/dev/null 2>&1 || fail EDGE_MISSING "Docker network edge is missing" "nodusctl node init <node> --existing-host"
 [[ -f "$SRC/nodectl_mcp.py" ]] || fail FILES_MISSING "nodectl_mcp.py is not next to install-mcp.sh"
 if [[ $MODE == docker && -z "$DOMAIN" ]]; then fail USAGE "--docker needs --domain (the container is reachable only through Traefik)"; fi
 

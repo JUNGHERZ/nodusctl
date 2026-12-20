@@ -418,7 +418,7 @@ def plan_inventory(opts) -> dict:
                          "message": f"{len(built)} services were built by Easypanel from Git ({', '.join(built)}). Easypanel's GitHub "
                                     "access (token/app) is deliberately not taken over: the apps keep running as prebuilt images, "
                                     "without auto-deploy.",
-                         "hint": "Afterwards, per app: type=dockerfile + repokey (read key) + nctl github-key (Action); "
+                         "hint": "Afterwards, per app: type=dockerfile + repokey (read key) + nodusctl github-key (Action); "
                                  "at GitHub, remove Easypanel's webhook/GitHub app and token"})
     if foreign:
         warnings.append({"code": "FOREIGN_SWARM_SERVICES",
@@ -1361,7 +1361,7 @@ def cmd_import(opts):
     if not m.get("export_complete"):
         raise Fail("CONFLICT", "Export is incomplete")
     if not (NC_ROOT / "apps").exists() or not (shutil.which("nodectl") or Path("/usr/local/bin/nodectl").exists()):
-        raise Fail("CONFLICT", "nodectl is not set up on this node", "run init.sh / nctl node init first")
+        raise Fail("CONFLICT", "nodectl is not set up on this node", "run init.sh / nodusctl node init first")
     problems = verify_bundle(b, m, full=False)
     if problems:
         raise Fail("CONFLICT", "Export incomplete: " + "; ".join(problems[:5]))

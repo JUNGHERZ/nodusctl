@@ -735,7 +735,7 @@ def remote_head(app: str, cfg: dict) -> str | None:
 
 def docker(args: list[str], timeout: int = 120, check: bool = True, stdin=None) -> subprocess.CompletedProcess:
     if not shutil.which("docker"):
-        raise Fail("DOCKER_UNAVAILABLE", "docker is not installed", "nctl node init <node>")
+        raise Fail("DOCKER_UNAVAILABLE", "docker is not installed", "nodusctl node init <node>")
     # never inherit our stdin: during `app import --stream` it is the data stream, and any `docker run -i`
     # (or the docker CLI itself) would swallow part of it
     r = subprocess.run(["docker", *args], capture_output=True, text=True, timeout=timeout,
@@ -1251,7 +1251,7 @@ def cmd_rules_clear(args, opts):
 def cmd_guide(args, opts):
     d = guide_dir()
     if not d:
-        raise Fail("NOT_FOUND", "Guide is not installed on this node", "nctl node update <node>")
+        raise Fail("NOT_FOUND", "Guide is not installed on this node", "nodusctl node update <node>")
     topics = sorted(p.stem for p in d.glob("*.md") if p.name != "SKILL.md")
     if isinstance(opts.get("install"), str):
         target = Path(os.path.expanduser(opts["install"]))
@@ -1378,7 +1378,7 @@ def cmd_status(args, opts):
         apps.append(entry)
     traefik = next((c for c in containers or [] if c["name"] == "traefik"), None)
     if containers is not None and not (traefik and traefik["state"] == "running"):
-        warnings.append({"code": "TRAEFIK_DOWN", "message": "Traefik is not running", "hint": "Run nctl node init again"})
+        warnings.append({"code": "TRAEFIK_DOWN", "message": "Traefik is not running", "hint": "Run nodusctl node init again"})
     if disk.free / disk.total < 0.1:
         warnings.append({"code": "DISK_LOW", "message": f"Only {disk.free // 2**30} GiB free"})
     ghosts = sum(1 for c in containers or [] if not c["name"] and c.get("state") == "dead")
@@ -1614,14 +1614,14 @@ def cmd_env_copy(args, opts):
 
 
 def cmd_env_export(args, opts):
-    """Internal, for copying between nodes (nctl env copy / MCP app_env copy): prints the value base64-encoded.
+    """Internal, for copying between nodes (nodusctl env copy / MCP app_env copy): prints the value base64-encoded.
     Refuses to write to a terminal; the caller pipes it straight into `env set` on the other node."""
     import base64
     app, key = _arg(args, 0, "app"), _arg(args, 1, "KEY")
     load_app(app)
     if sys.stdout.isatty():
         raise Fail("USAGE", "env export is only meant for piping to another command (the value ends up in the output).",
-                   "nctl env copy <node>/<app>/<KEY> <node>/<app>  or app_env(op='copy')", EXIT_USAGE)
+                   "nodusctl env copy <node>/<app>/<KEY> <node>/<app>  or app_env(op='copy')", EXIT_USAGE)
     vals = read_env(app)
     if key not in vals:
         raise Fail("NOT_FOUND", f"{key} is not set in {app}")
@@ -2686,7 +2686,7 @@ def cmd_file_put(args, opts):
     if not FILE_NAME_RE.match(name):
         raise Fail("USAGE", "File name: letters, digits, . _ -", None, EXIT_USAGE)
     if sys.stdin.isatty():
-        raise Fail("USAGE", "Content expected via stdin", f"nctl <k> file put {app} {name} --mount /path < file", EXIT_USAGE)
+        raise Fail("USAGE", "Content expected via stdin", f"nodusctl <node> file put {app} {name} --mount /path < file", EXIT_USAGE)
     content = sys.stdin.buffer.read()
     if len(content) > 1_000_000:
         raise Fail("USAGE", "File larger than 1 MB – use a volume for this", None, EXIT_USAGE)
@@ -2792,7 +2792,7 @@ def cmd_deploykey_add(args, opts):
     load_app(app)
     pub = sys.stdin.read().strip() if not sys.stdin.isatty() else ""
     if not re.match(r"^(ssh-ed25519|ecdsa-sha2-nistp\d+|ssh-rsa) [A-Za-z0-9+/=]+( .*)?$", pub):
-        raise Fail("USAGE", "Public SSH key expected via stdin", "nctl github-key <node> <app> handles this", EXIT_USAGE)
+        raise Fail("USAGE", "Public SSH key expected via stdin", "nodusctl github-key <node> <app> handles this", EXIT_USAGE)
     keytype, blob = pub.split()[:2]
     ak = _authorized_keys()
     ak.parent.mkdir(mode=0o700, exist_ok=True)
@@ -2885,7 +2885,7 @@ def cmd_ssh_gateway(args, opts):
     if name not in gateway_allowed(scope):
         audit("gateway.denied", key=key, scope=scope, command=name)
         raise Fail("FORBIDDEN", f"`{name}` is not allowed with key {key!r} (scope {scope})",
-                   "other scope: gatewaykey add <name> --scope operate|full; root steps always locally with nctl", EXIT_USAGE)
+                   "other scope: gatewaykey add <name> --scope operate|full; root steps always locally with nodusctl", EXIT_USAGE)
     return main(tokens)
 
 
@@ -3043,7 +3043,7 @@ def cmd_config_set(args, opts):
         return emit("config.set", {"link_domain": value, "dns": why},
                     [] if ok else [{"code": "LINK_DOMAIN_DNS", "message": f"{value}: {why}",
                                     "hint": "One-time links only work once the domain points to this server"}])
-    elif key == "node_domain":  # name the node is reached by (nctl sets it); candidate for link_domain
+    elif key == "node_domain":  # name the node is reached by (nodusctl sets it); candidate for link_domain
         value = value.lower()
         if not HOSTNAME_RE.match(value):
             raise Fail("USAGE", "node_domain must be a hostname", None, EXIT_USAGE)
@@ -3062,7 +3062,7 @@ def cmd_env_import(args, opts):
     app = _arg(args, 0, "app")
     load_app(app)
     if sys.stdin.isatty():
-        raise Fail("USAGE", ".env content expected via stdin", f"nctl <k> env import {app} < .env", EXIT_USAGE)
+        raise Fail("USAGE", ".env content expected via stdin", f"nodusctl <node> env import {app} < .env", EXIT_USAGE)
     incoming = parse_env_text(sys.stdin.read())
     if not incoming:
         raise Fail("USAGE", "stdin contained no KEY=VALUE lines", None, EXIT_USAGE)
@@ -3186,7 +3186,7 @@ def set_link_domain(domain: str, auto: bool = False) -> None:
 
 
 def auto_link_domain(force: bool = False) -> tuple[str | None, list[dict]]:
-    """Use the node's own name (node_domain from nctl, else hostname) as link domain if it points here."""
+    """Use the node's own name (node_domain from nodusctl, else hostname) as link domain if it points here."""
     cfg = node_config()
     if cfg.get("link_domain") and not force:
         if not (dynamic_dir() / "nodectl-links.yaml").exists():
@@ -3881,7 +3881,7 @@ def _hook_info(app: str, cfg: dict) -> dict:
         info.update({"url": hook_url(app), "node_url": hook_node_url(app),
                      "url_follows_app": hook_url(app) != hook_node_url(app), "content_type": "application/json", "events": ["push"],
                      "secret_fingerprint": fingerprint(conf["secret"]) if conf.get("secret") else None,
-                     "secret": f"only via one-time link: hook link {app}  (or nctl github connect)",
+                     "secret": f"only via one-time link: hook link {app}  (or nodusctl github connect)",
                      "deliveries": hook_deliveries(app),
                      "github_settings": f"https://github.com/{m.group(1)}/settings/hooks" if m else None,
                      "other_ci": "POST with header Authorization: Bearer <secret>, optional JSON {\"ref\": \"<sha>\"}"})
@@ -3961,7 +3961,7 @@ def cmd_hook_enable(args, opts):
     recv = ensure_hook_receiver()
     audit("hook.enable", app=app, trigger=trig, poll_minutes=poll_minutes_of(cfg))
     info = _hook_info(app, cfg)
-    nxt = [f"hook link {app}  → secret for GitHub via one-time link", "or locally: nctl github connect <node> " + app] \
+    nxt = [f"hook link {app}  → secret for GitHub via one-time link", "or locally: nodusctl github connect <node> " + app] \
         if trig == "webhook" else ["Read-only key must be added at GitHub (repokey)"]
     return emit("hook.enable", {**info, "receiver": recv, "next": nxt})
 
@@ -4014,7 +4014,7 @@ def cmd_link_note(args, opts):
 
 
 def cmd_hook_secret(args, opts):
-    """Plain secret – for piping into `gh` (nctl github connect). Logged."""
+    """Plain secret – for piping into `gh` (nodusctl github connect). Logged."""
     app = _arg(args, 0, "app")
     cfg = load_app(app, raw=True)
     if not opts.get("reveal"):
@@ -4037,7 +4037,7 @@ def cmd_hook_rotate(args, opts):
         raise Fail("CONFLICT", f"{app} does not use a webhook", f"hook enable {app}")
     audit("hook.rotate", app=app)
     return emit("hook.rotate", {"app": app, "fingerprint": fingerprint(conf["secret"]),
-                                "next": [f"hook link {app} → enter the new secret in GitHub", "or: nctl github connect <node> " + app]},
+                                "next": [f"hook link {app} → enter the new secret in GitHub", "or: nodusctl github connect <node> " + app]},
                 [{"code": "WEBHOOK_BROKEN", "message": "Until the new secret is set in GitHub, pushes are rejected (polling continues)"}])
 
 
@@ -4319,7 +4319,7 @@ def save_backup_state(app: str, entry: dict) -> None:
 
 
 # Backups follow the app: after `app move` the target knows where the app ran before (origins). `backup ls` /
-# `backup restore` through nctl or the MCP server also reach those nodes (`backup export --stream` there, relayed).
+# `backup restore` through nodusctl or the MCP server also reach those nodes (`backup export --stream` there, relayed).
 # On the node the app left, its snapshots stay for the retention period and are then forgotten (expire_departed).
 SNAP_HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.-]{0,62}$")  # restic --host (machine name)
 NODE_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$")
@@ -4393,7 +4393,7 @@ def expire_departed(b: dict) -> list[dict]:
 
 
 def cmd_backup_origin(args, opts):
-    """Nodes an app ran on before (its older backups live there). nctl/MCP write it after `app move` (--stdin: JSON
+    """Nodes an app ran on before (its older backups live there). nodusctl/MCP write it after `app move` (--stdin: JSON
     list of {node, host, until}); merged by host, this node itself is left out."""
     app = _arg(args, 0, "app")
     check_app_name(app)
@@ -5056,7 +5056,7 @@ def cmd_backup_restore(args, opts):
     if opts.get("stream"):
         return backup_restore_stream(app, only, opts)
     origins = backup_origins(app)
-    elsewhere = (f"nctl backup restore … --from-node {origins[0]['node']} or backups(op='restore', from_node="
+    elsewhere = (f"nodusctl backup restore … --from-node {origins[0]['node']} or backups(op='restore', from_node="
                  f"{origins[0]['node']!r})") if origins else None
     try:
         b = backup_cfg()
@@ -5074,7 +5074,7 @@ def backup_restore_stream(app: str, only: set | None, opts: dict) -> int:
     """Restore from a `backup export --stream` of another node (the app's older backups, after app move)."""
     load_app(app)  # the app must exist here; only its data is replaced
     if sys.stdin.isatty():
-        raise Fail("USAGE", "Stream expected on stdin", "nctl <node> backup restore <app> --from-node <old> …", EXIT_USAGE)
+        raise Fail("USAGE", "Stream expected on stdin", "nodusctl <node> backup restore <app> --from-node <old> …", EXIT_USAGE)
     rdir = backup_dir() / "work" / "restore-stream" / app
     clean_dir(rdir)
     rdir.mkdir(parents=True, exist_ok=True)
@@ -5104,11 +5104,11 @@ def backup_restore_stream(app: str, only: set | None, opts: dict) -> int:
 
 def cmd_backup_export(args, opts):
     """Tar stream of one snapshot of an app (meta + volumes) to stdout, JSON summary to stderr. The app need not exist
-    here any more: it restores older backups on the node an app moved to (relayed by nctl or the MCP server)."""
+    here any more: it restores older backups on the node an app moved to (relayed by nodusctl or the MCP server)."""
     app = _arg(args, 0, "app")
     check_app_name(app)
     if not opts.get("stream"):
-        raise Fail("USAGE", "backup export only works as a stream", "nctl <node> backup restore <app> --from-node <old>", EXIT_USAGE)
+        raise Fail("USAGE", "backup export only works as a stream", "nodusctl <node> backup restore <app> --from-node <old>", EXIT_USAGE)
     if sys.stdout.isatty():
         raise Fail("USAGE", "stdout is a terminal – redirect the stream", None, EXIT_USAGE)
     host, until = _host_opt(opts), _until_opt(opts)
@@ -6088,7 +6088,7 @@ def cmd_app_export(args, opts):
     app = _arg(args, 0, "app")
     cfg = load_app(app)
     if not opts.get("stream"):
-        raise Fail("USAGE", "app export only works as a stream", "nctl app move … or: nodectl app export <app> --stream > file.tar", EXIT_USAGE)
+        raise Fail("USAGE", "app export only works as a stream", "nodusctl app move … or: nodectl app export <app> --stream > file.tar", EXIT_USAGE)
     if sys.stdout.isatty():
         raise Fail("USAGE", "stdout is a terminal – redirect the stream", None, EXIT_USAGE)
     stage = backup_dir() / "work" / "export" / app
@@ -6137,7 +6137,7 @@ def cmd_app_import(args, opts):
     """Reads an `app export --stream` tar from stdin and restores the app here (config, env, files, volumes, dump, certs)."""
     app = _arg(args, 0, "app")
     if not opts.get("stream") or sys.stdin.isatty():
-        raise Fail("USAGE", "Stream expected on stdin", "nctl app move <app> --from <a> --to <b>", EXIT_USAGE)
+        raise Fail("USAGE", "Stream expected on stdin", "nodusctl app move <app> --from <a> --to <b>", EXIT_USAGE)
     if app_file(app).exists() and not opts.get("force"):
         raise Fail("CONFLICT", f"App {app!r} already exists here", "--force to overwrite")
     pre = set(opts["presynced"].split(",")) if isinstance(opts.get("presynced"), str) else set()
@@ -6178,7 +6178,7 @@ def cmd_app_import(args, opts):
 # --------------------------------------------------------------------------- Garage (S3) as backup storage
 # Garage runs as an ordinary app (image dxflrs/garage) on one node. `garage grant <node>` – run on that node – creates the
 # bucket nodectl-<node> and an access key allowed on this bucket only, through Garage's admin API (token from the app's
-# .env, GARAGE_ADMIN_TOKEN). The keys go to stdout as KEY=VALUE for `backup target set --stdin` on the other node; nctl
+# .env, GARAGE_ADMIN_TOKEN). The keys go to stdout as KEY=VALUE for `backup target set --stdin` on the other node; nodusctl
 # and the MCP server pipe them through without reading them. One bucket per node: a node cannot touch others' backups.
 
 GARAGE_BUCKET_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,40}[a-z0-9]$")
@@ -6298,7 +6298,7 @@ def cmd_garage_info(args, opts):
         buckets.append({"aliases": al, "id": (bk.get("id") or "")[:16]})
     return emit("garage.info", {"app": c["app"], "endpoint": c["endpoint"], "region": c["region"],
                                 "health": (health or {}).get("status"), "buckets": buckets,
-                                "connect": "nctl garage-connect <node> --garage <this-node> or backup_target(op='garage_connect')"})
+                                "connect": "nodusctl garage-connect <node> --garage <this-node> or backup_target(op='garage_connect')"})
 
 
 def cmd_garage_grant(args, opts):
@@ -6310,7 +6310,7 @@ def cmd_garage_grant(args, opts):
         raise Fail("USAGE", f"Invalid bucket name {bucket}", None, EXIT_USAGE)
     if not opts.get("stream") or sys.stdout.isatty():
         raise Fail("USAGE", "garage grant outputs keys only as a stream (pipe into backup target set --stdin)",
-                   "nctl garage-connect … or backup_target(op='garage_connect')", EXIT_USAGE)
+                   "nodusctl garage-connect … or backup_target(op='garage_connect')", EXIT_USAGE)
     summary = {"ok": False, "command": "garage.grant", "node": socket.gethostname()}
     try:
         c = garage_conn(garage_app(opts))
@@ -6336,7 +6336,7 @@ def cmd_garage_grant(args, opts):
 
 
 # --------------------------------------------------------------------------- DNS (LuaDNS, OVH) – switch records on app move
-# Credentials live on one node (ROOT/keys/dns.json, 0600), entered by the human through a one-time link. nctl and the MCP
+# Credentials live on one node (ROOT/keys/dns.json, 0600), entered by the human through a one-time link. nodusctl and the MCP
 # server call `dns switch` there after a move: A/AAAA records that point to the old node get the new node's addresses.
 # Records pointing elsewhere (CDN, other servers) and CNAMEs are left alone and reported.
 
@@ -6886,7 +6886,7 @@ def handoff_expire() -> list[str]:
 
 # --------------------------------------------------------------------------- presync for `app move` (rsync, relayed)
 # `app move` copies the volumes ahead while the app keeps running (round 1), stops it, copies only what changed
-# (round 2) and then streams config/.env/certs as before. The nodes never talk to each other: nctl (or the MCP server)
+# (round 2) and then streams config/.env/certs as before. The nodes never talk to each other: nodusctl (or the MCP server)
 # connects the sender's stdout to the receiver's stdin and back. rsync runs in the helper container on both sides,
 # without network; the receiver passes rsync's server command line as the first line, the sender checks it.
 
@@ -7074,7 +7074,7 @@ def _sync_send(args, opts):
     app = _arg(args, 0, "app")
     cfg = load_app(app)
     if sys.stdout.isatty() or sys.stdin.isatty():
-        raise Fail("USAGE", "Only for nctl app move (stdin/stdout are the data stream)", None, EXIT_USAGE)
+        raise Fail("USAGE", "Only for nodusctl app move (stdin/stdout are the data stream)", None, EXIT_USAGE)
     vols, why = sync_volumes(app, cfg)
     if not vols:
         raise Fail("CONFLICT", why or "no Docker volumes to pre-copy")
@@ -7115,7 +7115,7 @@ def _sync_recv(args, opts):
     if not NAME_RE.match(app):
         raise Fail("USAGE", "Invalid app name", None, EXIT_USAGE)
     if sys.stdout.isatty() or sys.stdin.isatty():
-        raise Fail("USAGE", "Only for nctl app move (stdin/stdout are the data stream)", None, EXIT_USAGE)
+        raise Fail("USAGE", "Only for nodusctl app move (stdin/stdout are the data stream)", None, EXIT_USAGE)
     if app_file(app).exists() and not opts.get("force"):
         raise Fail("CONFLICT", f"App {app!r} already exists here", "--force to overwrite")
     try:
@@ -7189,7 +7189,7 @@ def cmd_doctor(args, opts):
     _finding(f, "docker", "ok", "Docker is running")
     t = docker(["inspect", "traefik", "--format", "{{.State.Status}} {{.State.StartedAt}} {{json .Args}}"], check=False)
     if t.returncode != 0:
-        _finding(f, "traefik", "fail", "Traefik container missing", "nctl node init <node> (for existing servers with --existing-host)")
+        _finding(f, "traefik", "fail", "Traefik container missing", "nodusctl node init <node> (for existing servers with --existing-host)")
     else:
         state = t.stdout.split()[0]
         _finding(f, "traefik", "ok" if state == "running" else "fail", f"Traefik is {state}",
@@ -7579,7 +7579,7 @@ COMMANDS_TABLE = {
     "link-serve":     (cmd_link_serve, "Internal: one-time link server in the container", ["token"], [], False, False),
     "env copy":       (cmd_env_copy, "Copy a value from one app to another (this node) without showing it; optionally with a template",
                        ["from-app", "KEY", "to-app", "NEW_KEY?"], ["--as NEW_KEY", "--template 'postgres://u:{url}@nc-db/app'", "--force"], False, False),
-    "env export":     (cmd_env_export, "Internal, for copying between nodes (prints the value) – use nctl env copy / app_env copy instead",
+    "env export":     (cmd_env_export, "Internal, for copying between nodes (prints the value) – use nodusctl env copy / app_env copy instead",
                        ["app", "KEY"], [], False, False),
     "app approve":    (cmd_app_approve, "Approve ports/host directories/permissions from the app file in the repo (without --confirm: preview)",
                        ["app"], ["--ref <sha>", "--confirm <app>"], True, False),
@@ -7602,7 +7602,7 @@ COMMANDS_TABLE = {
                        ["--domains a,b", "--ttl N (0 = zone default, OVH)"], False, False),
     "link note":      (cmd_link_note, "One-time link that shows a text (stdin) once – e.g. a URL with a token", [],
                        ["--title …", "--ttl MIN"], False, True),
-    "hook secret":    (cmd_hook_secret, "Webhook secret in plain text (for nctl github connect via pipe)", ["app"], ["--reveal", "--confirm <app>"], True, False),
+    "hook secret":    (cmd_hook_secret, "Webhook secret in plain text (for nodusctl github connect via pipe)", ["app"], ["--reveal", "--confirm <app>"], True, False),
     "hook rotate":    (cmd_hook_rotate, "New webhook secret (enter it in GitHub afterwards)", ["app"], ["--confirm <app>"], True, False),
     "hook run":       (cmd_hook_run, "Internal (systemd): fetch received webhooks and deploy them", [], [], False, False),
     "hook-serve":     (cmd_hook_serve, "Internal: webhook receiver in the container", [], [], False, False),

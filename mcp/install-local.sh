@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Option A: nodectl-mcp locally (Mac/Linux) for Claude Desktop or Claude Code – uses your nctl node list
+# Option A: the Nodus MCP server locally (Mac/Linux) for Claude Desktop, Claude Code or Codex – uses your nodusctl node list
 # (~/.config/nodectl/nodes.json) and your SSH access. No server, no open port.
 #   bash mcp/install-local.sh            create the venv, install mcp, print the config snippets
 set -euo pipefail
@@ -12,11 +12,14 @@ CONF="${NCTL_CONFIG:-$HOME/.config/nodectl/nodes.json}"
 python3 - "$VENV/bin/python" "$HERE/nodectl_mcp.py" "$CONF" "$reach" <<'PY'
 import json, sys
 py, server, conf, reach = sys.argv[1:]
-desktop = {"mcpServers": {"nodectl": {"command": py, "args": [server, "--config", conf]}}}
+desktop = {"mcpServers": {"nodus": {"command": py, "args": [server, "--config", conf]}}}
+codex = "\n".join(["[mcp_servers.nodus]", f"command = {json.dumps(py)}",
+                   f"args = {json.dumps([server, '--config', conf])}"])
 print(json.dumps({"ok": True, "command": "install-local", "data": {
     "python": py, "server": server, "nodes_config": conf, "all_nodes_reachable": reach == "true",
     "claude_desktop": {"file": "~/Library/Application Support/Claude/claude_desktop_config.json (macOS)",
                        "merge": desktop},
-    "claude_code": f"claude mcp add nodectl -- {py} {server} --config {conf}",
+    "claude_code": f"claude mcp add nodus -- {py} {server} --config {conf}",
+    "codex": {"file": "~/.codex/config.toml", "add": codex},
     "check": f"{py} {server} --config {conf} check"}}, ensure_ascii=False, indent=2))
 PY

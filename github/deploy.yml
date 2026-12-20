@@ -1,5 +1,5 @@
 # .github/workflows/deploy.yml – auto-deploy via nodectl
-# Secrets (created by `nctl github-key <node> <app> --repo owner/name`):
+# Secrets (created by `nodusctl github-key <node> <app> --repo owner/name`):
 #   NODECTL_SSH_KEY      private deploy key (on the node it can only trigger `deploy <app>`)
 #   NODECTL_HOST         hostname or IP of the node
 #   NODECTL_KNOWN_HOSTS  host key of the node (prevents man-in-the-middle attacks)
