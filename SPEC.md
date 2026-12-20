@@ -685,3 +685,14 @@ Traefik does not run yet) and in the import; errors become warnings.
 - Builds without a Dockerfile (Nixpacks/Buildpacks), for Easypanel apps that were built that way
 - Monitoring: notifications on warnings (e-mail/webhook); the status address with token, JSON and Prometheus format
   already exists in the MCP server (section 14)
+
+### After the first release
+
+Small gaps from the docs review for 1.0.0. The docs describe today's behavior; these get changed after the first
+release.
+
+- `app move`: MCP `app_move` has no counterpart to `--no-presync` and `--no-dns`, and only MCP waits up to 2 minutes
+  for the app to answer on the target, `nodusctl app move` does not.
+- A volume with `backup = false` does not move with its app.
+- `config set watchdog false` also stops the watchdog from starting Traefik again.
+- `dns switch` leaves an AAAA record in place when its address is not in `--from-ip`.
