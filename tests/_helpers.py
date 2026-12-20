@@ -28,6 +28,9 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 # One throwaway node root for the whole run; nodectl reads NODECTL_ROOT when it is imported.
 NODE_ROOT = Path(tempfile.mkdtemp(prefix="nodus-test-"))
 os.environ["NODECTL_ROOT"] = str(NODE_ROOT)
+# the client never reads the real node list or the real MCP environment during tests
+os.environ["NCTL_CONFIG"] = str(NODE_ROOT / "client" / "nodes.json")
+os.environ["NODECTL_MCP_VENV"] = str(NODE_ROOT / "client" / "mcp-venv")
 atexit.register(shutil.rmtree, NODE_ROOT, True)
 
 _modules: dict[str, object] = {}

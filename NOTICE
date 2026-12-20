@@ -1,0 +1,14 @@
+Nodus (nodusctl)
+Copyright 2026 Jungherz GmbH
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Name and logo
+The name "Nodus" and the Nodus logo (the files in brand/logo/, brand/favicon/, brand/social/ and brand/pattern/,
+and the same artwork elsewhere in this repository and on nodusctl.dev) identify the project of Jungherz GmbH. They are
+not licensed under the Apache License; as its section 6 says, the license grants no right to use them. You may use the
+name to refer to Nodus truthfully, for example "works with Nodus" or "based on nodusctl". A fork or a product of your
+own needs a name and a logo of its own.
+
+Fonts
+brand/fonts/ holds Manrope and JetBrains Mono, both under the SIL Open Font License 1.1 (brand/fonts/OFL-*.txt).

@@ -1,26 +1,53 @@
+# Nodus – CI
+#
+# Lint, the unit tests on every Python the parts run on, the npm package and the Docker smoke tests, for pushes to main
+# and for pull requests. release.yml calls this workflow (workflow_call) with the release tag, so nothing is published
+# that did not pass the same checks.
+#
+# - While the repository is private, pushes and pull requests run nothing (no Actions minutes, no mails about runs);
+#   by hand and from release.yml it always runs. The secret scan (scan.yml) runs on every push regardless.
+# - Python: the node CLI needs 3.10 or later (Ubuntu 22.04 has 3.10, 24.04 has 3.12), nodusctl runs on the computer of
+#   the user from 3.9 on (the Python of macOS), the MCP server supports the MCP SDK 1.x and 2.x.
+
 name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: The tag, branch or commit to check
+        type: string
+        required: true
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.event_name }}-${{ inputs.ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   lint:
     name: Lint (ruff, shellcheck)
+    if: ${{ !(github.event.repository.private && (github.event_name == 'push' || github.event_name == 'pull_request')) }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
       - name: ruff
         run: |
           pip install --quiet ruff==0.14.1
-          ruff check node/nodectl node/migrate-easypanel nodusctl mcp/nodectl_mcp.py tests
+          ruff check node/nodectl node/migrate-easypanel nodusctl mcp/nodectl_mcp.py scripts tests
       - name: shellcheck
         run: |
           # a fixed release: newer versions add checks (e.g. SC2337 for grep -q under pipefail)
@@ -32,7 +59,9 @@ jobs:
 
   test:
     name: Tests (Python ${{ matrix.python }}, ${{ matrix.mcp }})
+    if: ${{ !(github.event.repository.private && (github.event_name == 'push' || github.event_name == 'pull_request')) }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -44,11 +73,14 @@ jobs:
             mcp: "mcp>=1.10,<2"
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
       - name: Compile
-        run: python -m py_compile node/nodectl node/migrate-easypanel nodusctl mcp/nodectl_mcp.py
+        run: python -m py_compile node/nodectl node/migrate-easypanel nodusctl mcp/nodectl_mcp.py scripts/pack-npm.py
       - name: Install test dependencies
         run: pip install --quiet "tomli; python_version < '3.11'" "${{ matrix.mcp }}"
       - name: Unit tests
@@ -57,9 +89,14 @@ jobs:
   client:
     # nodusctl runs on the computer of the user, including the Python 3.9 that ships with macOS
     name: Client on Python 3.9
+    if: ${{ !(github.event.repository.private && (github.event_name == 'push' || github.event_name == 'pull_request')) }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: "3.9"
@@ -70,11 +107,50 @@ jobs:
       - name: Client tests
         run: python -m unittest discover -s tests -p "test_nodusctl.py" -v
 
-  smoke:
-    name: Smoke tests (Docker)
+  npm:
+    # The package as a user gets it: packed, installed from the tarball, started through the Node.js starter; the
+    # MCP server's first start installs the MCP SDK from PyPI into an environment of its own
+    name: npm package
+    if: ${{ !(github.event.repository.private && (github.event_name == 'push' || github.event_name == 'pull_request')) }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Pack
+        run: |
+          python scripts/pack-npm.py --out "$RUNNER_TEMP/pkg"
+          npm pack "$RUNNER_TEMP/pkg" --ignore-scripts --pack-destination "$RUNNER_TEMP"
+      - name: Install and run
+        run: |
+          npm install -g --ignore-scripts --no-fund --no-audit --prefix "$RUNNER_TEMP/global" "$RUNNER_TEMP"/jungherz-de-nodusctl-*.tgz
+          export PATH="$RUNNER_TEMP/global/bin:$PATH"
+          export NCTL_CONFIG="$RUNNER_TEMP/nodes.json" NODECTL_MCP_VENV="$RUNNER_TEMP/mcp-venv"
+          echo '{"nodes": {}}' > "$NCTL_CONFIG"
+          test "$(nodusctl version | python -c 'import json,sys; print(json.load(sys.stdin)["data"]["version"])')" = "$(cat VERSION)"
+          nodus --help > /dev/null
+          python tests/smoke/mcp_stdio.py nodusctl mcp
+          nodusctl mcp setup
+
+  smoke:
+    name: Smoke tests (Docker)
+    if: ${{ !(github.event.repository.private && (github.event_name == 'push' || github.event_name == 'pull_request')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
       - name: Node CLI on Ubuntu 22.04 and 24.04
         run: tests/smoke/node.sh ubuntu:22.04 ubuntu:24.04
       - name: MCP server image

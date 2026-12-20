@@ -1,0 +1,53 @@
+{
+  "name": "@jungherz-de/nodusctl",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The server panel without the panel: AI agents deploy and run Docker apps on your own servers. nodusctl sets up Ubuntu nodes and drives them over SSH, with an MCP server and a skill for Claude Code, Codex and claude.ai.",
+  "keywords": [
+    "nodus",
+    "nodusctl",
+    "docker",
+    "deploy",
+    "self-hosted",
+    "paas",
+    "traefik",
+    "lets-encrypt",
+    "mcp",
+    "ai-agents",
+    "claude-code",
+    "codex",
+    "ubuntu",
+    "ssh"
+  ],
+  "homepage": "https://nodusctl.dev",
+  "bugs": {
+    "url": "https://github.com/JUNGHERZ/nodusctl/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JUNGHERZ/nodusctl.git",
+    "directory": "packages/npm"
+  },
+  "license": "Apache-2.0",
+  "author": "Jungherz GmbH",
+  "bin": {
+    "nodusctl": "bin/nodusctl.js",
+    "nodus": "bin/nodusctl.js"
+  },
+  "files": [
+    "bin/",
+    "nodusctl",
+    "node/",
+    "mcp/",
+    "skill/",
+    "github/",
+    "VERSION",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

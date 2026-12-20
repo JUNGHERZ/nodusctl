@@ -31,6 +31,9 @@ commands to nodectl on the nodes via SSH (`nctl` is an alias).
                                                                              (creates missing A/AAAA at the DNS provider)
   nodusctl <name> <nodectl-command ...>      e.g.  nodusctl web-1 status
   nodusctl all <nodectl-command ...>         runs on every node, returns one combined JSON
+  nodusctl mcp [setup | check | url | version | serve --http]                   the Nodus MCP server on this computer: over stdio
+                                                                             by default (Claude Code, Codex, Claude Desktop);
+                                                                             setup prepares it and prints the client settings
   nodusctl version
 
 stdin is passed through unchanged (needed for `env set`). Output is always JSON.
@@ -50,6 +53,12 @@ HERE = Path(__file__).resolve().parent
 CONF = Path(os.environ.get("NCTL_CONFIG", Path.home() / ".config" / "nodectl" / "nodes.json"))
 # `dns switch` step texts that mean a record was switched or removed (nodectl < 1.0 wrote German texts)
 DNS_CHANGED_MARKS = ("→", "deleted", "gelöscht")
+# The local MCP server runs in a Python environment of its own (the SDK needs Python 3.10 or later)
+MCP_REQUIREMENT = "mcp>=1.10,<3"
+MCP_VENV = Path(os.environ.get("NODECTL_MCP_VENV", Path.home() / ".nodectl-mcp"))
+# First words that nodusctl handles itself: a node of that name could not be reached
+RESERVED_NODE_NAMES = {"node", "github", "github-key", "env", "dns-node", "dns-ensure", "app", "garage-connect", "all",
+                       "mcp", "version", "help"}
 
 
 def out(obj: dict, code: int = 0) -> int:
@@ -193,6 +202,9 @@ def node_cmd(argv: list[str]) -> int:
         return err(f"node.{sub}", "USAGE", "Node name missing", exit_code=2)
     name = pos[0]
     if sub == "add":
+        if name in RESERVED_NODE_NAMES or name.startswith("-"):
+            why = "cannot start with '-'" if name.startswith("-") else "is a nodusctl command"
+            return err("node.add", "USAGE", f"The node name {name!r} {why}", exit_code=2)
         if "host" not in opts:
             return err("node.add", "USAGE", "--host missing", exit_code=2)
         cfg["nodes"][name] = {"host": opts["host"], "user": opts.get("user", "nodectl"),
@@ -978,6 +990,92 @@ def forward(node: dict, args: list[str], stdin) -> tuple[int, dict]:
                    "error": {"code": "SSH_FAILED", "message": (r.stderr or r.stdout).strip()[-500:]}}
 
 
+def _python_version(exe: str) -> tuple[int, int] | None:
+    try:
+        r = subprocess.run([exe, "-c", "import sys; print(*sys.version_info[:2])"], capture_output=True, text=True, timeout=30)
+        return (int(r.stdout.split()[0]), int(r.stdout.split()[1])) if r.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired, ValueError, IndexError):
+        return None
+
+
+def mcp_base_python() -> str | None:
+    """A Python 3.10 or later for the MCP environment: $NODUS_MCP_PYTHON, the running one, or the newest python3.x on PATH."""
+    own = os.environ.get("NODUS_MCP_PYTHON")
+    if own:
+        return own if (_python_version(own) or (0, 0)) >= (3, 10) else None
+    if sys.version_info >= (3, 10):
+        return sys.executable
+    for minor in range(20, 9, -1):
+        exe = shutil.which(f"python3.{minor}")
+        if exe and (_python_version(exe) or (0, 0)) >= (3, 10):
+            return exe
+    return None
+
+
+def mcp_python() -> tuple[str | None, str | None]:
+    """The Python of the MCP environment (MCP_VENV), created and filled on first use; (python, problem).
+    Its progress goes to stderr: on stdout a client expects nothing but the MCP protocol."""
+    py = MCP_VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    marker = MCP_VENV / ".nodus-mcp"
+    if py.exists():
+        v = _python_version(str(py))
+        if not v or v < (3, 10):
+            return None, f"{MCP_VENV} runs Python {'.'.join(map(str, v)) if v else '(unknown)'}, the MCP SDK needs 3.10 or later"
+    else:
+        base = mcp_base_python()
+        if not base:
+            return None, "No Python 3.10 or later found for the MCP server (this one is " + ".".join(map(str, sys.version_info[:2])) + ")"
+        print(f"nodusctl mcp: creating {MCP_VENV} with {base}", file=sys.stderr)
+        if subprocess.run([base, "-m", "venv", str(MCP_VENV)], stdout=sys.stderr, stderr=sys.stderr).returncode != 0:
+            return None, f"Could not create the Python environment {MCP_VENV}"
+    if marker.exists() and marker.read_text().strip() == MCP_REQUIREMENT:
+        return str(py), None
+    print(f"nodusctl mcp: installing {MCP_REQUIREMENT} into {MCP_VENV}", file=sys.stderr)
+    r = subprocess.run([str(py), "-m", "pip", "install", "-q", "--disable-pip-version-check", "--upgrade", MCP_REQUIREMENT],
+                       stdout=sys.stderr, stderr=sys.stderr)
+    if r.returncode != 0:
+        return None, f"pip could not install {MCP_REQUIREMENT} into {MCP_VENV}"
+    marker.write_text(MCP_REQUIREMENT + "\n")
+    return str(py), None
+
+
+def mcp_cmd(argv: list[str]) -> int:
+    """`nodusctl mcp [...]`: runs mcp/nodectl_mcp.py in its environment with this node list; setup prints client settings."""
+    server = HERE / "mcp" / "nodectl_mcp.py"
+    if not server.exists():
+        return err("mcp", "NOT_FOUND", f"{server} is missing", "Reinstall nodusctl")
+    py, problem = mcp_python()
+    if not py:
+        return err("mcp", "MCP_PYTHON", problem or "No Python environment for the MCP server",
+                   "Install Python 3.10 or later (macOS: brew install python · Ubuntu: apt install python3-venv); "
+                   "NODUS_MCP_PYTHON picks one, NODECTL_MCP_VENV the folder of the environment")
+    conf = [] if any(a == "--config" or a.startswith("--config=") for a in argv) else ["--config", str(CONF)]
+    if argv[:1] == ["setup"]:
+        return mcp_setup(py, server)
+    cmd = [py, str(server), *conf, *argv]
+    if os.name == "nt":
+        return subprocess.call(cmd)
+    sys.stdout.flush()
+    os.execv(py, cmd)
+    return 1  # not reached
+
+
+def mcp_setup(py: str, server: Path) -> int:
+    check = subprocess.run([py, str(server), "--config", str(CONF), "check"], capture_output=True, text=True, timeout=300)
+    # Claude Code and Codex start `nodusctl mcp` from the PATH, so an update of nodusctl takes effect by itself;
+    # Claude Desktop does not see the PATH of a shell and gets the full paths
+    own_conf = ["--config", str(CONF)] if os.environ.get("NCTL_CONFIG") else []
+    launcher = ["nodusctl", "mcp", *own_conf] if shutil.which("nodusctl") else [py, str(server), "--config", str(CONF)]
+    codex = "\n".join(["[mcp_servers.nodus]", f"command = {json.dumps(launcher[0])}", f"args = {json.dumps(launcher[1:])}"])
+    return out({"ok": True, "command": "mcp.setup", "data": {
+        "python": py, "server": str(server), "nodes_config": str(CONF), "all_nodes_reachable": check.returncode == 0,
+        "claude_code": "claude mcp add nodus -- " + " ".join(shlex.quote(a) for a in launcher),
+        "codex": {"file": "~/.codex/config.toml", "add": codex},
+        "claude_desktop": {"file": "~/Library/Application Support/Claude/claude_desktop_config.json (macOS)",
+                           "merge": {"mcpServers": {"nodus": {"command": py, "args": [str(server), "--config", str(CONF)]}}}},
+        "check": "nodusctl mcp check"}})
+
+
 def main(argv: list[str]) -> int:
     if not argv or argv[0] in ("-h", "--help", "help"):
         return out({"ok": True, "command": "help", "data": {"version": VERSION, "usage": __doc__.strip().splitlines()}})
@@ -985,6 +1083,8 @@ def main(argv: list[str]) -> int:
         return out({"ok": True, "command": "version", "data": {"version": VERSION}})
     if argv[0] == "node":
         return node_cmd(argv[1:])
+    if argv[0] == "mcp":
+        return mcp_cmd(argv[1:])
     if argv[0] == "github-key":
         return github_key(argv[1:])
     if argv[:2] == ["github", "connect"]:

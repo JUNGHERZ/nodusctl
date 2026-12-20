@@ -1,0 +1,347 @@
+# Nodus – Release
+#
+# Publishes a release that a person has published on GitHub: the MCP server's image on GHCR and nodusctl on npm. It
+# runs only when a release is published, or by hand for an existing release tag, never on a push.
+#
+#   ghcr.io/<owner>/nodus-mcp    the Nodus MCP server (mcp/Dockerfile with nodectl_mcp.py and skill/) as a container
+#                                of its own; install-mcp.sh on a node keeps building it there
+#   @jungherz-de/nodusctl        the client with the node files, the MCP server and the skill, on npm with provenance
+#                                (scripts/pack-npm.py)
+#
+# The image is built for linux/amd64 and linux/arm64, natively on both kinds of hosted runner, without a cache (nothing
+# another run left behind goes into it), and tagged with the version (1.0.0), its minor line (1.0) and its major (1);
+# `latest` moves with every release that is not a pre-release. A pre-release (v1.1.0-rc.1) gets only its own tag on
+# GHCR and the dist-tag `next` on npm. The tag must match the file VERSION.
+#
+# The npm package is built in a job without an OIDC token. The job that publishes it gets the token and the packed
+# package, nothing else: no checkout, no dependencies, the npm of a fixed Node.js release.
+#
+# Before the first release, once:
+# - npm: trusted publishing (OIDC), without a token or a secret; npm adds the provenance itself, from a public
+#   repository. npm takes a trusted publisher only for a package that exists, so the first version is published by
+#   hand: `python3 scripts/pack-npm.py`, then `npm publish ./dist/npm --access public` with an npm account that may
+#   publish to @jungherz-de (two-factor authentication). Shortly before the next release, set up the trusted publisher
+#   on npmjs.com (@jungherz-de/nodusctl → Settings → Trusted Publisher → GitHub Actions: organisation JUNGHERZ,
+#   repository nodusctl, workflow release.yml) and allow direct publishing there: a new one allows only staged
+#   publishing, and one that publishes nothing within two days lapses. A run for a version that is on npm already
+#   publishes nothing.
+# - GHCR: the first push creates the package as private; make it public under the organisation's Packages → Package
+#   settings.
+# - The hosted arm64 runners (ubuntu-24.04-arm) are free for public repositories only.
+
+name: Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to publish (again), e.g. v1.0.0
+        type: string
+        required: true
+      latest:
+        description: Move the image's latest tag (and npm's) to this release
+        type: boolean
+        default: false
+      npm:
+        description: Publish the npm package too
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Version and tags
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      latest: ${{ steps.meta.outputs.latest }}
+      npm_tag: ${{ steps.meta.outputs.npm_tag }}
+    steps:
+      - name: Release tag
+        id: tag
+        env:
+          EVENT: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$EVENT" = release ]; then TAG="$RELEASE_TAG"; else TAG="$INPUT_TAG"; fi
+          if ! grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' <<< "$TAG"; then
+            echo "::error::Release tag '$TAG' is not vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-PRERELEASE"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v5
+        with:
+          ref: refs/tags/${{ steps.tag.outputs.tag }}
+          persist-credentials: false
+      - name: Version and tags
+        id: meta
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          EVENT: ${{ github.event_name }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+          INPUT_LATEST: ${{ inputs.latest }}
+        run: |
+          VERSION="${TAG#v}"
+          FILE="$(tr -d '[:space:]' < VERSION)"
+          if [ "$VERSION" != "$FILE" ]; then
+            echo "::error::Tag $TAG does not match the version $FILE in VERSION"
+            exit 1
+          fi
+          case "$VERSION" in *-*) PRE=true ;; *) PRE=false ;; esac
+          if [ "$PRE" = true ] || [ "$PRERELEASE" = true ]; then
+            LATEST=false
+          elif [ "$EVENT" = release ]; then
+            LATEST=true
+          else
+            LATEST="$INPUT_LATEST"
+          fi
+          if [ "$LATEST" = true ]; then
+            NPM_TAG=latest
+          elif [ "$PRE" = true ] || [ "$PRERELEASE" = true ]; then
+            NPM_TAG=next
+          else
+            NPM_TAG=previous
+          fi
+          {
+            echo "tag=$TAG"
+            echo "version=$VERSION"
+            echo "latest=$LATEST"
+            echo "npm_tag=$NPM_TAG"
+          } >> "$GITHUB_OUTPUT"
+          echo "Release $TAG: version $VERSION, latest $LATEST, npm dist-tag $NPM_TAG" >> "$GITHUB_STEP_SUMMARY"
+
+  check:
+    name: Checks
+    needs: prepare
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: refs/tags/${{ needs.prepare.outputs.tag }}
+
+  image:
+    name: Image nodus-mcp (${{ matrix.platform.arch }})
+    needs: [prepare, check]
+    runs-on: ${{ matrix.platform.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        platform:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
+          persist-credentials: false
+      - name: Image name, revision and build context
+        id: name
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          echo "repo=ghcr.io/${OWNER,,}/nodus-mcp" >> "$GITHUB_OUTPUT"
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          # the same context install-mcp.sh puts together on a node
+          mkdir -p "$RUNNER_TEMP/context"
+          cp mcp/nodectl_mcp.py mcp/Dockerfile "$RUNNER_TEMP/context/"
+          cp -R skill "$RUNNER_TEMP/context/skill"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push by digest
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ runner.temp }}/context
+          platforms: linux/${{ matrix.platform.arch }}
+          labels: |
+            org.opencontainers.image.title=nodus-mcp
+            org.opencontainers.image.description=The Nodus MCP server: manages Ubuntu Docker nodes through nodectl over SSH
+            org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
+            org.opencontainers.image.revision=${{ steps.name.outputs.revision }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.url=https://nodusctl.dev
+            org.opencontainers.image.documentation=${{ github.server_url }}/${{ github.repository }}/blob/main/skill/mcp.md
+            org.opencontainers.image.licenses=Apache-2.0
+            org.opencontainers.image.vendor=Jungherz GmbH
+          outputs: type=image,name=${{ steps.name.outputs.repo }},push-by-digest=true,name-canonical=true,push=true
+          provenance: mode=max
+          sbom: true
+      - name: Keep the digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.platform.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  manifest:
+    name: Tags of nodus-mcp
+    needs: [prepare, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digest-*
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: One image for both platforms, with its tags
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          OWNER: ${{ github.repository_owner }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          LATEST: ${{ needs.prepare.outputs.latest }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          REPO="ghcr.io/${OWNER,,}/nodus-mcp"
+          TAGS=(--tag "$REPO:$VERSION")
+          case "$VERSION" in
+            *-*) ;;
+            *)
+              MAJOR="${VERSION%%.*}"
+              REST="${VERSION#*.}"
+              MINOR="${REST%%.*}"
+              TAGS+=(--tag "$REPO:$MAJOR.$MINOR")
+              if [ "$MAJOR" != 0 ]; then TAGS+=(--tag "$REPO:$MAJOR"); fi
+              ;;
+          esac
+          if [ "$LATEST" = true ]; then TAGS+=(--tag "$REPO:latest"); fi
+          SOURCES=()
+          for digest in *; do SOURCES+=("$REPO@sha256:$digest"); done
+          if [ "${#SOURCES[@]}" -ne 2 ]; then
+            echo "::error::Expected a digest for amd64 and one for arm64, found ${#SOURCES[@]}"
+            exit 1
+          fi
+          docker buildx imagetools create "${TAGS[@]}" \
+            --annotation "index:org.opencontainers.image.description=The Nodus MCP server: manages Ubuntu Docker nodes through nodectl over SSH" \
+            --annotation "index:org.opencontainers.image.source=$SOURCE" \
+            --annotation "index:org.opencontainers.image.licenses=Apache-2.0" \
+            --annotation "index:org.opencontainers.image.version=$VERSION" \
+            "${SOURCES[@]}"
+          docker buildx imagetools inspect "$REPO:$VERSION"
+          printf '%s\n' "${TAGS[@]}" | grep -v -- '^--tag$' | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY"
+
+  # Built without an OIDC token, from the tag, with nothing installed but Python and Node.js
+  npm:
+    name: npm package
+    needs: [prepare, check]
+    if: github.event_name == 'release' || inputs.npm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Assemble the package
+        run: python scripts/pack-npm.py --out dist/npm
+      - name: Pack it
+        run: |
+          mkdir -p "$RUNNER_TEMP/npm"
+          npm pack ./dist/npm --ignore-scripts --pack-destination "$RUNNER_TEMP/npm"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/npm/*.tgz
+          if-no-files-found: error
+          retention-days: 1
+
+  npm-publish:
+    name: npm package, published
+    needs: [prepare, npm]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write # trusted publishing (OIDC) and provenance
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/npm
+      # The npm that comes with this Node.js release; nothing is installed.
+      # Trusted publishing needs npm 11.5.1 or later.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.11.0
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: npm version
+        run: |
+          NPM_VERSION="$(npm --version)"
+          echo "npm $NPM_VERSION"
+          if ! printf '%s\n' 11.5.1 "$NPM_VERSION" | sort -C -V; then
+            echo "::error::npm $NPM_VERSION cannot use trusted publishing (11.5.1 or later)"
+            exit 1
+          fi
+      # Trusted publishing: npm takes the run's OIDC token instead of a token of its own and adds the provenance
+      # itself. A version that is on npm already, such as the first one, which goes out by hand (npm takes a trusted
+      # publisher only for a package that exists), is left as it is: asked of the registry without signing in,
+      # because setup-node puts a placeholder token in .npmrc that a read with npm would send along.
+      - name: Publish
+        working-directory: ${{ runner.temp }}/npm
+        env:
+          NPM_TAG: ${{ needs.prepare.outputs.npm_tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -- ./*.tgz
+          if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+            echo "::error::Expected one packed package, found: $*"
+            exit 1
+          fi
+          if curl -fs -o /dev/null "https://registry.npmjs.org/@jungherz-de/nodusctl/$VERSION"; then
+            echo "::notice::@jungherz-de/nodusctl $VERSION is on npm already: nothing to publish."
+            exit 0
+          fi
+          set +e
+          OUTPUT="$(npm publish "$1" --access public --tag "$NPM_TAG" 2>&1)"
+          STATUS=$?
+          printf '%s\n' "$OUTPUT"
+          if [ $STATUS -ne 0 ]; then
+            if grep -qi "cannot publish over the previously published versions" <<< "$OUTPUT"; then
+              echo "::notice::This version of @jungherz-de/nodusctl is on npm already: nothing to publish."
+              exit 0
+            fi
+            exit $STATUS
+          fi

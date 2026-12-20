@@ -2,8 +2,14 @@
 from __future__ import annotations
 
 import ast
+import contextlib
+import io
+import json
 import os
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 
 from _helpers import NODECTL, NODUSCTL, REPO, load
 
@@ -65,6 +71,49 @@ class DnsSteps(unittest.TestCase):
         self.assertTrue(any("→" in t for t in texts), "switched record")
         self.assertTrue(any("deleted" in t for t in texts), "deleted AAAA record")
         self.assertTrue(any(t.startswith("CNAME") for t in texts), "CNAME left alone")
+
+
+class Mcp(unittest.TestCase):
+    """`nodusctl mcp` runs the server in an environment of its own; a ready one is used as it is, without pip."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.saved = nu.MCP_VENV
+        nu.MCP_VENV = Path(self.tmp.name) / "venv"
+        (nu.MCP_VENV / "bin").mkdir(parents=True)
+        (nu.MCP_VENV / "bin" / "python").symlink_to(sys.executable)
+        (nu.MCP_VENV / ".nodus-mcp").write_text(nu.MCP_REQUIREMENT + "\n")
+
+    def tearDown(self):
+        nu.MCP_VENV = self.saved
+        self.tmp.cleanup()
+
+    def test_ready_environment(self):
+        py, problem = nu.mcp_python()
+        if sys.version_info >= (3, 10):
+            self.assertEqual((py, problem), (str(nu.MCP_VENV / "bin" / "python"), None))
+        else:  # an environment on the Python 3.9 of macOS cannot hold the MCP SDK
+            self.assertIsNone(py)
+            self.assertIn("3.10", problem)
+
+    def test_base_python(self):
+        saved = os.environ.get("NODUS_MCP_PYTHON")
+        try:
+            os.environ["NODUS_MCP_PYTHON"] = str(Path(self.tmp.name) / "no-python")
+            self.assertIsNone(nu.mcp_base_python())
+            os.environ["NODUS_MCP_PYTHON"] = sys.executable
+            self.assertEqual(nu.mcp_base_python(), sys.executable if sys.version_info >= (3, 10) else None)
+        finally:
+            os.environ.pop("NODUS_MCP_PYTHON", None)
+            if saved is not None:
+                os.environ["NODUS_MCP_PYTHON"] = saved
+
+    def test_reserved_node_names(self):
+        for name in sorted(nu.RESERVED_NODE_NAMES) + ["--host"]:
+            with self.subTest(name=name), contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(nu.main(["node", "add", name, "--host", "192.0.2.1"]), 2)
+            self.assertEqual(json.loads(out.getvalue())["error"]["code"], "USAGE")
+        self.assertFalse(nu.CONF.exists())  # nothing was saved
 
 
 if __name__ == "__main__":
