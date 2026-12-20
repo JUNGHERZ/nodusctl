@@ -1126,7 +1126,7 @@ def skill_cmd(argv: list[str]) -> int:
             shutil.copyfile(f, target / f.name)
     return out({"ok": True, "command": "skill.install", "data": {
         "installed_to": [str(t) for t in targets], "files": sorted(names), "version": VERSION,
-        "next": "Start a new session of your agent so it finds the skill"}})
+        "next": "Read SKILL.md in installed_to now; new sessions of your agent find the skill by themselves"}})
 
 
 def main(argv: list[str]) -> int:

@@ -42,7 +42,7 @@ Der Skill `nodus` bringt deinem Agenten bei, wie er mit Nodus arbeitet: welcher 
 {"ok": true, "command": "skill.install", "data": {
   "installed_to": ["/Users/you/.claude/skills/nodus", "/Users/you/.agents/skills/nodus"],
   "files": ["SKILL.md", "apps.md", "mcp.md", "migration.md", "move-backup.md", "secrets.md", "setup.md", "troubleshooting.md"],
-  "version": "1.0.0", "next": "Start a new session of your agent so it finds the skill"}}
+  "version": "1.0.0", "next": "Read SKILL.md in installed_to now; new sessions of your agent find the skill by themselves"}}
 ```
 
 `--claude` und `--codex` wählen einen Agenten, `--dir <ordner>` fügt einen eigenen Ordner hinzu, und ohne Angabe installiert er für beide Agenten. Nach einem Update von nodusctl führst du ihn noch einmal aus: Er ersetzt die Dateien, und Themen, die es nicht mehr gibt, verschwinden aus seinen eigenen Kopien. Ein Ordner, dessen `SKILL.md` zu einem anderen Skill gehört, behält seine Dateien.
