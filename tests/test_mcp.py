@@ -204,6 +204,7 @@ class RemoveInTwoSteps(unittest.IsolatedAsyncioTestCase):
         self.calls = []
 
         async def fake_nodectl(node, args, stdin=None, timeout=180):
+            self.m.node_cfg(node)  # an unknown node raises as in the real transport
             self.calls.append(list(args))
             answer = self.ANSWERS.get(tuple(args[:2]))
             return json.loads(json.dumps(answer)) if answer else {"ok": True, "command": ".".join(args[:2]), "data": {}}
@@ -257,6 +258,12 @@ class RemoveInTwoSteps(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res["data"]["removed"], [])
         self.assertNotIn("confirm_token", res)
         self.assertEqual(self.removals(), [])
+
+    async def test_env_rm_on_an_unknown_node(self):
+        res = await self.m.app_env(node="nope", app="shop", op="rm", key="API_KEY")
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["error"]["code"], "NOT_FOUND")
+        self.assertEqual(self.calls, [])
 
     async def test_file_rm_preview_then_token(self):
         prev = await self.m.app_files(node="web-1", app="shop", op="rm", name="nginx.conf")

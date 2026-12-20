@@ -682,11 +682,15 @@ DESTRUCTIVE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempote
 
 
 async def gather(*calls) -> list:
-    """Run node calls at the same time; results in the order of the calls."""
+    """Run node calls at the same time; results in the order of the calls. A ToolError (unknown node, say) becomes its
+    error object, so that it does not reach the caller wrapped in an exception group."""
     out: list = [None] * len(calls)
 
     async def one(i: int, call) -> None:
-        out[i] = await call
+        try:
+            out[i] = await call
+        except ToolError as e:
+            out[i] = e.as_dict()
     async with anyio.create_task_group() as tg:
         for i, call in enumerate(calls):
             tg.start_soon(one, i, call)
