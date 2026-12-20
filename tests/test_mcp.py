@@ -11,6 +11,7 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from _helpers import MCP_SERVER, contract, load
 
@@ -180,6 +181,102 @@ class Move(unittest.TestCase):
         self.assertEqual(HANDOFF(30, None, doms), 1440)
         self.assertEqual(HANDOFF(30, shown(a, b), doms), 65)
         self.assertEqual(HANDOFF(30, shown(a, {"domain": "b.example.com", "managed": False}), doms), 1440)
+
+
+@unittest.skipUnless(HAVE_MCP, "Python package mcp is not installed")
+class RemoveInTwoSteps(unittest.IsolatedAsyncioTestCase):
+    """Removing a .env key or an app file over MCP: a preview with a token first, the removal only with the token."""
+
+    ANSWERS = {
+        ("env", "ls"): {"ok": True, "data": {"app": "shop", "keys": [
+            {"key": "API_KEY", "length": 40, "fingerprint": "ab12cd34", "changed": "2026-12-01T10:00:00Z"},
+            {"key": "SESSION_SECRET", "length": 43, "fingerprint": "ef56ab78", "changed": None},
+            {"key": "LOG_LEVEL", "length": 4, "fingerprint": "0011aabb", "changed": None, "value": "info"}]}},
+        ("env", "check"): {"ok": True, "data": {"app": "shop", "complete": True, "missing": [], "extra": ["LOG_LEVEL"]}},
+        ("app", "show"): {"ok": True, "data": {"name": "shop", "config": {"env": {"generate": ["SESSION_SECRET"]}}}},
+        ("file", "ls"): {"ok": True, "data": {"app": "shop", "files": [
+            {"name": "nginx.conf", "mount": "/etc/nginx/conf.d/default.conf", "mode": "644", "exists": True,
+             "bytes": 512, "sha256": "0a1b2c3d4e5f"}]}},
+    }
+
+    async def asyncSetUp(self):
+        self.m = server()
+        self.calls = []
+
+        async def fake_nodectl(node, args, stdin=None, timeout=180):
+            self.calls.append(list(args))
+            answer = self.ANSWERS.get(tuple(args[:2]))
+            return json.loads(json.dumps(answer)) if answer else {"ok": True, "command": ".".join(args[:2]), "data": {}}
+        patcher = mock.patch.object(self.m, "nodectl", fake_nodectl)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def removals(self):
+        return [c for c in self.calls if c[1:2] == ["rm"]]
+
+    async def code_of(self, call):
+        with self.assertRaises(self.m.ToolError) as e:
+            await call
+        return e.exception.code
+
+    async def test_env_rm_preview_then_token(self):
+        prev = await self.m.app_env(node="web-1", app="shop", op="rm", key="API_KEY")
+        self.assertTrue(prev["needs_confirmation"])
+        self.assertEqual(prev["action"], "env_rm")
+        self.assertEqual(prev["preview"]["fingerprint"], "ab12cd34")
+        self.assertIs(prev["preview"]["needed_by_app"], True)
+        self.assertIs(prev["preview"]["generated_on_apply"], False)
+        self.assertIn("ENV_INCOMPLETE", prev["preview"]["warning"])
+        self.assertIn("work on your own", prev["next"])
+        self.assertEqual(self.removals(), [])
+        done = await self.m.app_env(node="web-1", app="shop", op="rm", key="API_KEY", confirm_token=prev["confirm_token"])
+        self.assertTrue(done["ok"])
+        self.assertEqual(self.removals(), [["env", "rm", "shop", "API_KEY", "--confirm", "shop"]])
+        again = self.m.app_env(node="web-1", app="shop", op="rm", key="API_KEY", confirm_token=prev["confirm_token"])
+        self.assertEqual(await self.code_of(again), "CONFIRM_INVALID")  # a token works once
+
+    async def test_env_rm_token_is_bound_to_the_key(self):
+        prev = await self.m.app_env(node="web-1", app="shop", op="rm", key="API_KEY")
+        other = self.m.app_env(node="web-1", app="shop", op="rm", key="LOG_LEVEL", confirm_token=prev["confirm_token"])
+        self.assertEqual(await self.code_of(other), "CONFIRM_MISMATCH")
+        self.assertEqual(self.removals(), [])
+
+    async def test_env_rm_preview_of_generated_and_plain_keys(self):
+        gen = await self.m.app_env(node="web-1", app="shop", op="rm", key="SESSION_SECRET")
+        self.assertIs(gen["preview"]["generated_on_apply"], True)
+        self.assertIn("new random value", gen["preview"]["warning"])
+        self.assertNotIn("value", gen["preview"])
+        plain = await self.m.app_env(node="web-1", app="shop", op="rm", key="LOG_LEVEL")
+        self.assertIs(plain["preview"]["needed_by_app"], False)
+        self.assertEqual(plain["preview"]["value"], "info")
+        self.assertNotIn("warning", plain["preview"])
+
+    async def test_env_rm_of_a_key_that_is_not_set(self):
+        res = await self.m.app_env(node="web-1", app="shop", op="rm", key="NOT_THERE")
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["data"]["removed"], [])
+        self.assertNotIn("confirm_token", res)
+        self.assertEqual(self.removals(), [])
+
+    async def test_file_rm_preview_then_token(self):
+        prev = await self.m.app_files(node="web-1", app="shop", op="rm", name="nginx.conf")
+        self.assertEqual(prev["action"], "file_rm")
+        self.assertEqual(prev["preview"]["mount"], "/etc/nginx/conf.d/default.conf")
+        self.assertEqual(prev["preview"]["bytes"], 512)
+        self.assertIn("work on your own", prev["next"])
+        self.assertEqual(self.removals(), [])
+        await self.m.app_files(node="web-1", app="shop", op="rm", name="nginx.conf", confirm_token=prev["confirm_token"])
+        self.assertEqual(self.removals(), [["file", "rm", "shop", "nginx.conf", "--confirm", "shop"]])
+
+    async def test_file_rm_of_an_unknown_file(self):
+        missing = self.m.app_files(node="web-1", app="shop", op="rm", name="missing.conf")
+        self.assertEqual(await self.code_of(missing), "NOT_FOUND")
+        self.assertEqual(self.removals(), [])
+
+    def test_only_these_removals_may_be_confirmed_by_the_agent(self):
+        self.assertNotIn("on your own", self.m.CONFIRM.ASK)
+        self.assertIn("on your own", self.m.CONFIRM.ASK_OR_SELF)
+        self.assertIn('op="rm"', self.m.INSTRUCTIONS)
 
 
 if __name__ == "__main__":

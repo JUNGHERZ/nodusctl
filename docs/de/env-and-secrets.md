@@ -116,7 +116,7 @@ Hat das Ziel schon einen anderen Wert, stoppt die Kopie mit `CONFLICT`; `--force
 nodusctl web-1 env rm shop LOG_LEVEL --confirm shop
 ```
 
-Ohne `--confirm` stoppt `env rm` mit `CONFIRM_REQUIRED`. Danach `apply shop`. Über MCP: `app_env` mit `op="rm"`.
+Ohne `--confirm` stoppt `env rm` mit `CONFIRM_REQUIRED`. Danach `apply shop`. Über MCP gibt `app_env` mit `op="rm"` zuerst eine Vorschau mit dem Fingerabdruck des Schlüssels und der Angabe, ob die App ihn braucht oder erzeugt; mit dem `confirm_token` löscht es ihn.
 
 Im Notfall kann ein Mensch einen Wert in seinem eigenen Terminal lesen, mit `nodusctl web-1 env get shop STRIPE_KEY --reveal --confirm shop`; die Antwort trägt die Warnung `SECRET_REVEALED`. Meist ist ein `--view`-Link der bessere Weg.
 

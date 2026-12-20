@@ -204,6 +204,13 @@ def untrusted(value: Any, source: str) -> dict:
 class Confirmations:
     """Two-step guard for destructive actions: a preview issues a single-use token bound to the exact parameters."""
     TTL = 600
+    ASK = ("Show the preview to the user and ask. Only after their explicit OK, call the same tool "
+           "with identical parameters plus confirm_token.")
+    # Removing a single .env key or app file: an agent that works on its own may send the second call itself.
+    ASK_OR_SELF = ("Show the preview to the user and, after their OK, call the same tool with identical parameters plus "
+                   "confirm_token. If you work on your own (the user asked you to, or no one is there to ask), you may "
+                   "send that call yourself once you have checked the preview and its warning, unless a node rule "
+                   "says otherwise.")
 
     def __init__(self) -> None:
         self._t: dict[str, tuple[str, str, float]] = {}
@@ -212,15 +219,13 @@ class Confirmations:
     def _canon(params: dict) -> str:
         return json.dumps({k: v for k, v in params.items() if k != "confirm_token"}, sort_keys=True, default=str)
 
-    def issue(self, action: str, params: dict, preview: dict) -> dict:
+    def issue(self, action: str, params: dict, preview: dict, next_step: Optional[str] = None) -> dict:
         now = time.time()
         self._t = {k: v for k, v in self._t.items() if v[2] > now}
         tok = secrets.token_urlsafe(9)
         self._t[tok] = (action, self._canon(params), now + self.TTL)
         return {"ok": True, "needs_confirmation": True, "action": action, "confirm_token": tok,
-                "expires_in_s": self.TTL, "preview": preview,
-                "next": "Show the preview to the user and ask. Only after their explicit OK, call the same tool "
-                        "with identical parameters plus confirm_token."}
+                "expires_in_s": self.TTL, "preview": preview, "next": next_step or self.ASK}
 
     def take(self, token: str, action: str, params: dict) -> None:
         entry = self._t.pop(token or "", None)
@@ -634,6 +639,9 @@ Rules:
 - Every tool needs `node` (list: nodes_list). Read first (node_status, app_get, plan), then change.
 - Destructive actions (app_remove, app_adopt, app_move, backup restore, viewing/editing .env) take two steps:
   preview with confirm_token → show it to the user → repeat with confirm_token only after the user's OK.
+- Removing a single .env key or app file (app_env/app_files with op="rm") takes the same two steps. If you work on
+  your own (the user asked you to, or no one is there to ask), you may confirm these two yourself after checking
+  the preview.
 - Never ask for or output secrets in the chat. The user sets values via app_env(op="link"); create random values with
   op="generate" (formats hex/base64/alnum/uuid, prefix); copy existing values with op="copy" (also between
   nodes, with a template, e.g. for DATABASE_URL). Outputs show only fingerprints. One-time links go only to the user.
@@ -671,6 +679,46 @@ RO = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=Tr
 CHANGE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
 CHANGE_IDEM = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 DESTRUCTIVE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False)
+
+
+async def gather(*calls) -> list:
+    """Run node calls at the same time; results in the order of the calls."""
+    out: list = [None] * len(calls)
+
+    async def one(i: int, call) -> None:
+        out[i] = await call
+    async with anyio.create_task_group() as tg:
+        for i, call in enumerate(calls):
+            tg.start_soon(one, i, call)
+    return out
+
+
+async def _env_rm_preview(node: str, app: str, key: str, params: dict) -> dict:
+    """What removing a key from the .env means: its fingerprint, and whether the app needs or generates it."""
+    ls, chk, show = await gather(nodectl(node, ["env", "ls", app]), nodectl(node, ["env", "check", app]),
+                                 nodectl(node, ["app", "show", app]))
+    if not ls.get("ok"):
+        return ls
+    entry = next((e for e in (ls.get("data") or {}).get("keys") or [] if e.get("key") == key), None)
+    if entry is None:
+        return {"ok": True, "command": "env.rm", "node": node,
+                "data": {"app": app, "removed": [], "note": f"{key} is not set, nothing to remove"}}
+    needed = key not in ((chk.get("data") or {}).get("extra") or []) if chk.get("ok") else None
+    gen = ((((show.get("data") or {}).get("config") or {}).get("env") or {}).get("generate")) if show.get("ok") else None
+    generated = key in gen if isinstance(gen, (dict, list)) else (None if not show.get("ok") else False)
+    preview = {"app": app, "node": node, "key": key, "fingerprint": entry.get("fingerprint"),
+               "length": entry.get("length"), "changed": entry.get("changed"),
+               **({"value": entry["value"]} if "value" in entry else {}),
+               "needed_by_app": needed, "generated_on_apply": generated,
+               "effect": "Deletes the key from the app's .env; it takes effect with app_run(action='apply'). "
+                         "Not reversible except by restoring a backup."}
+    if generated:
+        preview["warning"] = ("The app file generates this key: the next apply creates a new random value, and what "
+                              "relied on the old one (sessions, signed tokens) stops working.")
+    elif needed:
+        preview["warning"] = ("The app expects this key (app file, engine or .env.example): without it, apply warns "
+                              "ENV_INCOMPLETE and the app may not start.")
+    return CONFIRM.issue("env_rm", params, preview, CONFIRM.ASK_OR_SELF)
 
 
 def tool(title: str, annotations: ToolAnnotations):
@@ -972,9 +1020,12 @@ async def app_move(app: str, from_node: str, to_node: str, force: bool = False, 
 
 @tool("App files", CHANGE)
 async def app_files(node: str, app: str, op: Literal["ls", "get", "put", "rm"], name: Optional[str] = None,
-                    content: Optional[str] = None, mount: Optional[str] = None, mode: Optional[str] = None) -> dict:
+                    content: Optional[str] = None, mount: Optional[str] = None, mode: Optional[str] = None,
+                    confirm_token: Optional[str] = None) -> dict:
     """Files of an app (config files, start scripts), mounted read-only into the container.
     put: content + mount (path in the container), mode e.g. '755' for scripts; then app_run(action='apply').
+    rm: two steps. Without confirm_token you get a preview (mount, size, checksum); then the same call with
+    confirm_token, as the preview's next says. Then app_run(action='apply').
     No secrets in files – use app_env for those."""
     check_name(app)
     if op == "ls":
@@ -987,7 +1038,21 @@ async def app_files(node: str, app: str, op: Literal["ls", "get", "put", "rm"], 
             res["data"] = untrusted(res["data"], f"the file {name} of {app}")
         return res
     if op == "rm":
-        return await nodectl(node, ["file", "rm", app, name, "--confirm", app])
+        params = {"node": node, "app": app, "op": "rm", "name": name}
+        if confirm_token:
+            CONFIRM.take(confirm_token, "file_rm", params)
+            return await nodectl(node, ["file", "rm", app, name, "--confirm", app])
+        ls = await nodectl(node, ["file", "ls", app])
+        if not ls.get("ok"):
+            return ls
+        entry = next((f for f in (ls.get("data") or {}).get("files") or [] if f.get("name") == name), None)
+        if entry is None:
+            raise ToolError("NOT_FOUND", f"File {name!r} is not registered in {app}", "app_files(op='ls') lists the files")
+        return CONFIRM.issue("file_rm", params, {
+            "app": app, "node": node, "file": name, "mount": entry.get("mount"), "mode": entry.get("mode"),
+            "bytes": entry.get("bytes"), "sha256": entry.get("sha256"),
+            "effect": "Deletes the file and its mount from the app; it takes effect with app_run(action='apply'). "
+                      "Not reversible except by restoring a backup."}, CONFIRM.ASK_OR_SELF)
     if content is None:
         raise ToolError("USAGE", "content missing")
     args = ["file", "put", app, name]
@@ -1023,7 +1088,9 @@ async def app_env(node: str, app: str, op: Literal["keys", "check", "generate", 
     set: ONLY for non-secret values such as URLs or switches (values = {KEY: value}). Anything that looks like a secret
     (name with SECRET/TOKEN/KEY/PASSWORD…, credentials in URLs, long random values) is rejected by the node
     (SECRET_IN_CHAT) → use generate or link. If a value is not secret after all: [env] public = ["KEY"] in the app file.
-    rm: delete a key. After changes, app_run(action='apply') so that the container gets them.
+    rm: delete a key, in two steps. Without confirm_token you get a preview (fingerprint, whether the app needs or
+    generates the key); then the same call with confirm_token, as the preview's next says.
+    After changes, app_run(action='apply') so that the container gets them.
     Link validity ttl_minutes 1–60 (default 15). Links use the node's link_domain; if it is not set, nodectl uses
     the node name if its DNS points to the server (otherwise node_settings(key="link_domain"))."""
     check_name(app)
@@ -1080,7 +1147,11 @@ async def app_env(node: str, app: str, op: Literal["keys", "check", "generate", 
     if op == "rm":
         if not key:
             raise ToolError("USAGE", "key missing")
-        return await nodectl(node, ["env", "rm", app, key, "--confirm", app])
+        params = {"node": node, "app": app, "op": "rm", "key": key}
+        if confirm_token:
+            CONFIRM.take(confirm_token, "env_rm", params)
+            return await nodectl(node, ["env", "rm", app, key, "--confirm", app])
+        return await _env_rm_preview(node, app, key, params)
     if op == "set":
         if not values:
             raise ToolError("USAGE", "values missing, e.g. {\"APP_URL\": \"https://…\"}")

@@ -150,7 +150,7 @@ Each fleet gets its own server with its own node list: two custom connectors in 
 ## Safe by design
 
 - The connector address is the key: whoever has it reaches your nodes within the scope of the gateway keys. Keep it out of chats, tickets and repositories, and replace the token with `--rotate-token` if it may have leaked.
-- Removing, restoring, adopting, moving and renaming an app, and commands inside a container, return a preview and a `confirm_token`. Nothing happens until you say yes.
+- Removing, restoring, adopting, moving and renaming an app, commands inside a container, and removing a key from the `.env` or a stored file return a preview and a `confirm_token`. Nothing happens until you say yes. The one exception: if you let your agent work on its own, it may confirm the removal of a single key or file itself after checking the preview.
 - Your agent never asks you for a secret: it sends you a one-time link instead. Logs and file contents come marked as untrusted, so your agent does not follow instructions in them.
 
 ## Next

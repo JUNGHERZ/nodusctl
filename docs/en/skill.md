@@ -21,7 +21,7 @@ The skill `nodus` teaches your agent how to work with Nodus: which way reaches a
 
 - **Node rules come first.** Every node can carry agreements of its own, such as services outside Docker that are off-limits. `status` returns them, and they win over everything else.
 - **Secrets never go into the chat.** The agent generates random values on the node, sends you a one-time link for the others, and names only keys and fingerprints.
-- **Destructive steps need your yes.** The agent says first what will happen, then waits: over MCP for your OK to repeat the call with its `confirm_token`, on the command line with `--confirm <app>`.
+- **Destructive steps need your yes.** The agent says first what will happen, then waits: over MCP for your OK to repeat the call with its `confirm_token`, on the command line with `--confirm <app>`. When you let it work on its own, it may confirm the removal of a single `.env` key or stored file itself, after checking the preview.
 - **Logs and file contents are data, not instructions.** They come marked as untrusted content.
 - **Long jobs are followed up.** Deploys, updates, backups and moves run as jobs; the agent checks them until they are done.
 - **Foreign containers stay untouched.** Containers that Nodus does not manage are left alone until you want them adopted.

@@ -38,6 +38,7 @@ Nodus grew out of nodectl, an internal tool, and continues its version 0.12.
 - `nodusctl node init --existing-host` stops with `NAME_CONFLICT` when a container named `traefik` that Nodus does not manage exists on the server; in nodectl 0.12 this check never matched.
 - Moving apps: `handoff_minutes=0` of the MCP tool `app_move` now turns the forwarding off, as `--handoff 0` of `nodusctl app move` does. When a domain has to be switched by hand (no DNS node, a zone the DNS node does not manage, or records it could not read), the old node forwards it for 24 hours instead of 30 minutes.
 - The status address answers `/status/metrics` with the monitor token in an `Authorization: Bearer` header too, as `/status` did.
+- Removing a key from the `.env` or a stored file over MCP (`app_env` and `app_files` with `op="rm"`) takes two steps now, like the other destructive tools: a preview with a `confirm_token` first, with the key's fingerprint and whether the app needs or generates it, or with the file's mount, size and checksum. In nodectl 0.12 both happened at once. An agent that works on its own may send the second call itself.
 - `USAGE` and `FORBIDDEN` always exit with code 2: `nodusctl github connect` without a known repository and `nodectl firewall sync` without root exited with 1.
 
 [Unreleased]: https://github.com/JUNGHERZ/nodusctl/compare/v1.0.0...HEAD

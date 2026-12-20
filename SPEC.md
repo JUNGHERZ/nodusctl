@@ -536,14 +536,15 @@ guard rails, not a sandbox.
 **Tools:** `nodes_list`, `node_status`, `node_doctor`, `node_metrics`, `node_rules`, `node_settings`, `apps_list`,
 `app_get`, `app_logs`, `app_define`, `app_run`, `app_remove`, `app_rename`, `app_adopt`, `app_move`, `app_files`,
 `app_env`, `app_exec`, `app_webhook`, `app_repo_approve`, `backups`, `backup_target`, `dns_settings`, `job_get`,
-`updates_check`, `github_deploy`, `nodectl_read`. `app_exec` needs a confirmation per command; with
-`grant_minutes` (max. 60) the human approves further commands for the same app. Annotations (`readOnlyHint`,
-`destructiveHint`, …) per tool. Destructive actions take two steps: a preview with `confirm_token` (single use, 10 min,
-bound to the parameters), then the execution. Logs and file contents come as `untrusted_content`. No secrets in plain
-text; the human sets values through one-time links. Long operations start as a nodectl job (`--async`) and are awaited
-up to `wait_seconds`; moves run as a job in the MCP server (stream source → target). Resources: `nodus://guide`,
-`nodus://guide/{topic}` (the skill's content), `nodus://nodes`; the old `nodectl://` addresses still work. Prompts:
-`health_check`, `deploy_github_app`, `plan_easypanel_migration`.
+`updates_check`, `github_deploy`, `nodectl_read`. `app_exec` needs a confirmation per command; with `grant_minutes`
+(max. 60) the human approves further commands for the same app. Annotations (`readOnlyHint`, `destructiveHint`, …) per
+tool. Destructive actions take two steps: a preview with `confirm_token` (single use, 10 min, bound to the parameters),
+then the execution. Removing a single .env key or app file (`app_env`/`app_files` with `op="rm"`) takes these two steps
+too; an agent that works on its own may send the second itself. Logs and file contents come as `untrusted_content`. No
+secrets in plain text; the human sets values through one-time links. Long operations start as a nodectl job (`--async`)
+and are awaited up to `wait_seconds`; moves run as a job in the MCP server (stream source → target). Resources:
+`nodus://guide`, `nodus://guide/{topic}` (the skill's content), `nodus://nodes`; the old `nodectl://` addresses still
+work. Prompts: `health_check`, `deploy_github_app`, `plan_easypanel_migration`.
 
 **Transport:** stdio (`nodectl-mcp`, locally started by `nodusctl mcp`) or Streamable HTTP (`serve --http`, stateless,
 JSON responses). Access by token: `/<token>/mcp` (for connectors that only accept a URL, such as claude.ai) or `/mcp`

@@ -80,14 +80,14 @@ with a forced command: only `nodectl …`, no shell, no env, no port forwarding,
 | `app_define` | `app add --stdin [--force]` + `plan` |
 | `app_run` | `deploy`, `apply`, `apply --force-recreate`, `app start/stop`, `rollback`, `app update` (as a job) |
 | `app_remove`, `app_adopt`, `app_move` | `app remove`, `app adopt`, `nodusctl app move` – each with preview + `confirm_token` |
-| `app_files` | `file ls/get/put/rm` |
+| `app_files` | `file ls/get/put/rm` (rm with preview + `confirm_token`) |
 | `app_exec` | `app exec` – preview + `confirm_token`, optional `grant_minutes` (max. 60) for more commands in the same app |
 | `app_rename` | `app rename` – preview + `confirm_token` |
 | `node_rules` | `rules show` / `rules set` |
 | `node_settings` | `config show` / `config set` (`link_domain`, `metrics_retention_days`, `watchdog`, `alerts.<name>`) |
 | `app_webhook` | `hook show/enable/disable/link/rotate` (rotate with `confirm_token`) |
 | `app_repo_approve` | `app approve` – preview + `confirm_token`, starts the deploy |
-| `app_env` | `env ls/check/generate/link/set/rm/copy` (link view/edit with `confirm_token`; copy also between nodes) |
+| `app_env` | `env ls/check/generate/link/set/rm/copy` (rm and link view/edit with `confirm_token`; copy also between nodes) |
 | `backups` | `backup status/ls/target show/run/restore` (restore with `confirm_token`; `from_node` = older snapshot from the node before the move) |
 | `backup_target` | backup target: `garage_connect` (Garage S3 in the fleet), `link` (other S3, one-time link), `set` (sftp/local/rsync), `test`, `password_link`, `garage_info` |
 | `job_get` | `job status` / `job wait` (moves `move-…` and restores from another node `brestore-…` run on the MCP server) |

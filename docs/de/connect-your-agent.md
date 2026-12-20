@@ -150,7 +150,7 @@ Jeder Verbund bekommt einen eigenen Server mit eigener Knotenliste: zwei eigene 
 ## Sicher gebaut
 
 - Die Konnektor-Adresse ist der Schlüssel: Wer sie hat, erreicht deine Knoten im Rahmen der Scopes der Gateway-Schlüssel. Halte sie aus Chats, Tickets und Repositorys heraus und ersetze das Token mit `--rotate-token`, wenn es nach außen gelangt sein könnte.
-- Entfernen, Zurückspielen, Übernehmen, Umziehen und Umbenennen einer App sowie Befehle in einem Container liefern eine Vorschau und ein `confirm_token`. Nichts passiert, bevor du Ja sagst.
+- Entfernen, Zurückspielen, Übernehmen, Umziehen und Umbenennen einer App, Befehle in einem Container sowie das Entfernen eines Schlüssels aus der `.env` oder einer gespeicherten Datei liefern eine Vorschau und ein `confirm_token`. Nichts passiert, bevor du Ja sagst. Einzige Ausnahme: Lässt du deinen Agenten selbständig arbeiten, darf er das Entfernen eines einzelnen Schlüssels oder einer Datei nach Prüfung der Vorschau selbst bestätigen.
 - Dein Agent fragt dich nie nach einem Geheimnis: Er schickt dir stattdessen einen Einmal-Link. Logs und Dateiinhalte kommen als nicht vertrauenswürdig markiert, damit dein Agent keinen Anweisungen darin folgt.
 
 ## Weiter

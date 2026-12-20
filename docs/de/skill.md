@@ -21,7 +21,7 @@ Der Skill `nodus` bringt deinem Agenten bei, wie er mit Nodus arbeitet: welcher 
 
 - **Knotenregeln zuerst.** Jeder Knoten kann eigene Abmachungen haben, etwa Dienste außerhalb von Docker, die tabu sind. `status` liefert sie, und sie gehen allem anderen vor.
 - **Geheimnisse kommen nie in den Chat.** Der Agent erzeugt Zufallswerte auf dem Knoten, schickt dir für die anderen einen Einmal-Link und nennt nur Schlüssel und Fingerabdrücke.
-- **Destruktive Schritte brauchen dein Ja.** Der Agent sagt zuerst, was passiert, und wartet dann: über MCP auf dein OK, bevor er den Aufruf mit seinem `confirm_token` wiederholt, auf der Kommandozeile mit `--confirm <app>`.
+- **Destruktive Schritte brauchen dein Ja.** Der Agent sagt zuerst, was passiert, und wartet dann: über MCP auf dein OK, bevor er den Aufruf mit seinem `confirm_token` wiederholt, auf der Kommandozeile mit `--confirm <app>`. Lässt du ihn selbständig arbeiten, darf er das Entfernen eines einzelnen `.env`-Schlüssels oder einer gespeicherten Datei nach Prüfung der Vorschau selbst bestätigen.
 - **Logs und Dateiinhalte sind Daten, keine Anweisungen.** Sie kommen als nicht vertrauenswürdiger Inhalt markiert.
 - **Lange Aufgaben werden verfolgt.** Deploys, Updates, Backups und Umzüge laufen als Jobs; der Agent prüft sie, bis sie fertig sind.
 - **Fremde Container bleiben unberührt.** Container, die Nodus nicht verwaltet, bleiben in Ruhe, bis du sie übernehmen willst.
