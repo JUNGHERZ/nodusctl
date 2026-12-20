@@ -1,0 +1,30 @@
+# .github/workflows/deploy.yml – Auto-Deploy über nodectl
+# Secrets (legt `nctl github-key <knoten> <app> --repo owner/name` automatisch an):
+#   NODECTL_SSH_KEY      privater Deploy-Key (darf auf dem Knoten nur `deploy <app>` auslösen)
+#   NODECTL_HOST         Hostname/IP des Knotens
+#   NODECTL_KNOWN_HOSTS  Host-Key des Knotens (verhindert Man-in-the-Middle)
+name: deploy
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy via nodectl
+        env:
+          KEY: ${{ secrets.NODECTL_SSH_KEY }}
+          HOST: ${{ secrets.NODECTL_HOST }}
+          KNOWN_HOSTS: ${{ secrets.NODECTL_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          install -m 600 /dev/null ~/.ssh/deploy && printf '%s\n' "$KEY" > ~/.ssh/deploy
+          # Der Key hat einen forced command: übergeben wird nur der Commit, ausgeführt wird `nodectl deploy <app> --ref <sha>`
+          out=$(ssh -i ~/.ssh/deploy -o BatchMode=yes -o LogLevel=ERROR nodectl@"$HOST" "${GITHUB_SHA}")
+          echo "$out"
+          echo "$out" | python3 -c 'import json,sys; d=json.loads(sys.stdin.read().strip().splitlines()[-1]); sys.exit(0 if d.get("ok") else 1)'

@@ -1,0 +1,1506 @@
+#!/usr/bin/env python3
+"""migrate-easypanel – move an Easypanel server to nodectl (in place or onto a new node).
+
+Runs as root on the Easypanel host (inventory, export, resume, uninstall) and on the target node (import).
+Every call prints exactly one JSON object. Progress goes to stderr.
+
+  inventory [--api-url https://panel/api --api-key-stdin]     read-only: what would be migrated and how
+  export --out DIR --confirm easypanel [--save-images] [--no-stop] [--api-url … --api-key-stdin]
+                                                              DB dumps, stop services, copy data, write app files
+  export --out DIR --confirm easypanel --move-data [--dry-run]
+                                                              Schnellweg (gleicher Server, gleiche Platte): Easypanel pausieren,
+                                                              Daten verschieben statt kopieren; Abbau erst nach dem Start
+  resume --bundle DIR                                         abort path: start the Easypanel services again
+  uninstall --bundle DIR --confirm easypanel [--keep-etc] [--keep-swarm]
+                                                              remove Easypanel (never prunes; refuses if foreign swarm services exist)
+  import --bundle DIR [--apply] [--force]                     on a nodectl node (after init.sh): restore everything
+
+Typical in-place order: inventory → export → uninstall → init.sh → import --apply
+"""
+from __future__ import annotations
+
+import datetime as _dt
+import hashlib
+import json
+import os
+import re
+import shlex
+import shutil
+import socket
+import subprocess
+import sys
+import tarfile
+import urllib.request
+from pathlib import Path
+
+VERSION = "0.4.2"
+EP_ETC = Path("/etc/easypanel")
+NC_ROOT = Path(os.environ.get("NODECTL_ROOT", "/opt/nodectl"))
+SYSTEM_SERVICES = {"easypanel", "traefik", "easypanel-traefik", "error-pages"}  # Traefik heißt je nach Version so oder so
+ENGINES = {"postgres": "/var/lib/postgresql/data", "mysql": "/var/lib/mysql", "mariadb": "/var/lib/mysql",
+           "mongo": "/data/db", "redis": "/data", "valkey": "/data"}
+
+
+class Fail(Exception):
+    def __init__(self, code, message, hint=None, exit_code=1):
+        super().__init__(message)
+        self.code, self.message, self.hint, self.exit_code = code, message, hint, exit_code
+
+
+def emit(command, data, warnings=None, ok=True):
+    print(json.dumps({"ok": ok, "command": f"migrate.{command}", "node": socket.gethostname(),
+                      "data": data, "warnings": warnings or []}, ensure_ascii=False))
+    return 0
+
+
+def log(msg):
+    print(f"==> {msg}", file=sys.stderr, flush=True)
+
+
+def now():
+    return _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat()
+
+
+def sh(cmd, timeout=600, check=True, **kw):
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, **kw)
+    if check and r.returncode != 0:
+        raise Fail("COMMAND_FAILED", f"{' '.join(cmd[:4])}: {r.stderr.strip()[-600:]}")
+    return r
+
+
+def docker_json(args):
+    return json.loads(sh(["docker", *args]).stdout or "null")
+
+
+def sha256_file(p: Path) -> str:
+    h = hashlib.sha256()
+    with open(p, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def need_root():
+    if os.geteuid() != 0:
+        raise Fail("USAGE", "Muss als root laufen", "sudo …", 2)
+
+
+def require_confirm(opts):
+    if opts.get("confirm") != "easypanel":
+        raise Fail("CONFIRM_REQUIRED", "Dieser Schritt stoppt oder entfernt Dienste.", "--confirm easypanel", 3)
+
+
+def app_name(project: str, service: str) -> str:
+    raw = project if service == project else f"{project}-{service}"
+    name = re.sub(r"[^a-z0-9-]+", "-", raw.lower()).strip("-")[:40].strip("-")
+    return name or "app"
+
+
+def toml_value(v) -> str:
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return str(v)
+    if isinstance(v, list):
+        return "[" + ", ".join(toml_value(x) for x in v) + "]"
+    if isinstance(v, dict):
+        return "{ " + ", ".join(f"{k} = {toml_value(x)}" for k, x in v.items()) + " }"
+    return json.dumps(str(v), ensure_ascii=False)
+
+
+def env_quote(v: str) -> str:  # same rules as nodectl (compose env_file compatible)
+    if v and not re.search(r"[\s#'\"\\$`]", v):
+        return v
+    if "'" not in v and "\n" not in v:
+        return "'" + v + "'"
+    return '"' + v.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("$", "$$") + '"'
+
+
+def ns_to_duration(ns) -> str | None:
+    return f"{int(ns) // 1_000_000_000}s" if ns else None
+
+
+# --------------------------------------------------------------------------- reading Easypanel
+
+def load_yaml_like(path: Path):
+    text = path.read_text(encoding="utf-8")
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        pass
+    try:
+        import yaml  # python3-yaml ships with Ubuntu cloud images; never installed implicitly (inventory is read-only)
+    except ImportError:
+        return None
+    return yaml.safe_load(text)
+
+
+def rule_values(fn: str, rule: str) -> list[str]:
+    """Host(`a`) / Host("a") / Host('a') – Easypanel versions differ in quoting."""
+    return re.findall(fn + r"\(\s*[`\"']([^`\"']+)[`\"']\s*\)", rule or "")
+
+
+def traefik_routes() -> tuple[dict, list]:
+    """Map 'host:port' backends to domains from Easypanel's file-provider config."""
+    routes, warnings = {}, []
+    raw = []  # every router with its backend URL – used for custom routes and stopped services
+    cfg_dir = EP_ETC / "traefik" / "config"
+    files = sorted(cfg_dir.glob("*.y*ml")) + sorted(cfg_dir.glob("*.json")) if cfg_dir.exists() else []
+    if not files:
+        warnings.append({"code": "NO_TRAEFIK_CONFIG", "message": f"Keine Traefik-Konfiguration in {cfg_dir} gefunden – Domains bitte prüfen"})
+    for f in files:
+        data = load_yaml_like(f)
+        if data is None:
+            warnings.append({"code": "YAML_UNAVAILABLE", "message": f"{f} nicht lesbar (python3-yaml fehlt) – Domains unbekannt",
+                             "hint": "apt-get install python3-yaml, dann inventory erneut"})
+            continue
+        http = (data or {}).get("http", {}) or {}
+        services = http.get("services", {}) or {}
+        for rname, r in (http.get("routers", {}) or {}).items():
+            rule = r.get("rule", "")
+            hosts = rule_values("Host", rule)
+            path = (rule_values("PathPrefix", rule) or [None])[0]
+            path = None if path in ("/", "") else path  # Easypanel writes PathPrefix("/") for plain domains
+            svc = services.get(r.get("service", ""), {}) or {}
+            for srv in (svc.get("loadBalancer", {}) or {}).get("servers", []) or []:
+                m = re.match(r"^https?://([^:/]+)(?::(\d+))?", srv.get("url", ""))
+                if not m:
+                    continue
+                if hosts:
+                    raw.append({"router": rname, "domains": hosts, "path": path, "url": srv["url"].rstrip("/"),
+                                "backend": m.group(1), "port": int(m.group(2)) if m.group(2) else None, "file": f.name})
+                key = m.group(1)
+                e = routes.setdefault(key, {"domains": [], "port": int(m.group(2) or 80), "path": path,
+                                            "source_file": f.name})
+                for h in hosts:
+                    if h not in e["domains"]:
+                        e["domains"].append(h)
+    routes["__raw__"] = raw
+    routes["__redirects__"], routes["__unmapped__"] = easypanel_redirects(files)
+    return routes, warnings
+
+
+REDIRECT_REGEX_STD = {"^https?://[^/]+(.*)", "^https?://[^/]+/?(.*)", "^https?://(.*)"}
+
+
+def easypanel_redirects(files: list) -> tuple[list, list]:
+    """Domain redirects (often written by hand in Easypanel's custom.yaml): router → redirectRegex middleware → noop.
+    Returns ([{router, from, to, permanent, keep_path, file}], [unmapped custom routers])."""
+    mws, routers = {}, []
+    for f in files:
+        data = load_yaml_like(f) or {}
+        http = data.get("http", {}) or {}
+        for n, m in (http.get("middlewares", {}) or {}).items():
+            mws[n] = m or {}
+        for n, r in (http.get("routers", {}) or {}).items():
+            routers.append((f.name, n, r or {}))
+    out, unmapped = [], []
+    for fname, rname, r in routers:
+        names = [x.split("@")[0] for x in (r.get("middlewares") or [])]
+        rx = [mws[x]["redirectRegex"] for x in names if "redirectRegex" in (mws.get(x) or {})]
+        if not rx:
+            if fname.startswith("custom") and str(r.get("service", "")).endswith("@internal"):
+                unmapped.append({"router": rname, "rule": r.get("rule"), "middlewares": names, "file": fname})
+            continue
+        hosts = rule_values("Host", r.get("rule", ""))
+        m = rx[0]
+        repl = str(m.get("replacement", ""))
+        target = re.match(r"^(https?://[^/$]+)(/[^$]*)?(\$\{?1\}?)?$", repl)
+        if not hosts or not target or (m.get("regex") not in REDIRECT_REGEX_STD and target.group(3)):
+            unmapped.append({"router": rname, "rule": r.get("rule"), "middlewares": names, "file": fname,
+                             "reason": f"Umleitung nicht eindeutig: {m.get('regex')} → {repl}"})
+            continue
+        to = target.group(1) + (target.group(2) or "").rstrip("/")
+        out.append({"router": rname, "from": [h.lower() for h in hosts], "to": to, "permanent": bool(m.get("permanent")),
+                    "keep_path": bool(target.group(3)), "file": fname})
+    return out, unmapped
+
+
+def api_get(base: str, key: str, path: str):
+    req = urllib.request.Request(base.rstrip("/") + path, headers={"Authorization": f"Bearer {key}"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return json.loads(resp.read().decode())
+
+
+def find_source(obj, service: str):
+    """Best effort: the Easypanel API response format is not documented, so search for a matching source block."""
+    if isinstance(obj, dict):
+        if obj.get("name") == service and isinstance(obj.get("source"), dict):
+            return obj["source"]
+        for v in obj.values():
+            r = find_source(v, service)
+            if r:
+                return r
+    elif isinstance(obj, list):
+        for v in obj:
+            r = find_source(v, service)
+            if r:
+                return r
+    return None
+
+
+def api_inventory(opts) -> tuple[dict, list]:
+    if not opts.get("api-url"):
+        return {}, []
+    key = sys.stdin.readline().strip() if opts.get("api-key-stdin") else ""
+    if not key:
+        return {}, [{"code": "API_KEY_MISSING", "message": "--api-key-stdin gesetzt, aber kein Key auf stdin"}]
+    try:
+        projects = api_get(opts["api-url"], key, "/listProjectsAndServices")
+        names = sorted({p.get("name") for p in (projects.get("projects") if isinstance(projects, dict) else projects) or []
+                        if isinstance(p, dict) and p.get("name")})
+        return {n: api_get(opts["api-url"], key, f"/inspectProject?projectName={n}") for n in names}, []
+    except Exception as e:  # optional enrichment only
+        return {}, [{"code": "API_UNAVAILABLE", "message": f"Easypanel-API nicht nutzbar: {e}",
+                     "hint": "Migration funktioniert ohne API; GitHub-Quellen dann von Hand eintragen"}]
+
+
+def swarm_services() -> list[dict]:
+    if sh(["docker", "info", "--format", "{{.Swarm.LocalNodeState}}"]).stdout.strip() != "active":
+        return []
+    ids = sh(["docker", "service", "ls", "-q"]).stdout.split()
+    return docker_json(["service", "inspect", *ids]) if ids else []
+
+
+def compose_projects() -> dict:
+    """Easypanel compose services run as plain compose projects with files under /etc/easypanel."""
+    r = sh(["docker", "ps", "-a", "--format", "{{json .}}"], check=False)
+    projects = {}
+    for line in r.stdout.splitlines():
+        c = json.loads(line)
+        labels = dict(kv.split("=", 1) for kv in c.get("Labels", "").split(",") if "=" in kv)
+        wd = labels.get("com.docker.compose.project.working_dir", "")
+        if wd.startswith(str(EP_ETC)):
+            p = projects.setdefault(labels["com.docker.compose.project"], {"working_dir": wd, "containers": [],
+                                    "config_files": labels.get("com.docker.compose.project.config_files", "")})
+            p["containers"].append({"name": c["Names"], "state": c["State"], "id": c["ID"],
+                                    "service": labels.get("com.docker.compose.service")})
+    for name, p in projects.items():
+        vols = sh(["docker", "volume", "ls", "-q", "--filter", f"label=com.docker.compose.project={name}"], check=False)
+        p["volumes"] = vols.stdout.split()
+    return projects
+
+
+def mount_kind(source: str) -> str:
+    p = Path(source)
+    if source == "/var/run/docker.sock" or not p.exists():
+        return "keep"
+    return "file" if p.is_file() else "dir"
+
+
+def plan_inventory(opts) -> dict:
+    warnings = []
+    routes, w = traefik_routes()
+    warnings += w
+    api, w = api_inventory(opts)
+    warnings += w
+    apps, used, foreign = [], set(), []
+    for s in swarm_services():
+        spec = s["Spec"]
+        full = spec["Name"]
+        if full in SYSTEM_SERVICES:
+            continue
+        project, _, service = full.partition("_")
+        service = service or project
+        # only touch what Easypanel owns: its project directory must exist. Everything else is left alone.
+        if not (EP_ETC / "projects" / project).is_dir():
+            foreign.append({"service": full, "image": spec["TaskTemplate"]["ContainerSpec"]["Image"].split("@")[0],
+                            "replicas": spec.get("Mode", {}).get("Replicated", {}).get("Replicas")})
+            continue
+        name = app_name(project, service)
+        while name in used:
+            name = (name[:37] + "-x" + str(len(used)))[:40]
+        used.add(name)
+        cs = spec["TaskTemplate"]["ContainerSpec"]
+        image = cs["Image"].split("@")[0]
+        base = image.split("/")[-1].split(":")[0]
+        a = {"app": name, "easypanel_service": full, "project": project, "service": service,
+             "type": "database" if base in ENGINES else "image", "image": image,
+             "replicas": spec.get("Mode", {}).get("Replicated", {}).get("Replicas", 1),
+             "env": dict(e.split("=", 1) if "=" in e else (e, "") for e in cs.get("Env") or []),
+             "command": cs.get("Args"), "entrypoint": cs.get("Command"),
+             "mounts": [], "ports": [], "domains": [], "http_port": None, "notes": []}
+        for m in cs.get("Mounts") or []:
+            src, tgt = m.get("Source", ""), m["Target"]
+            if m.get("Type") == "volume":
+                info = sh(["docker", "volume", "inspect", "-f", "{{.Mountpoint}}|{{json .Options}}", src], check=False).stdout.strip()
+                mp, _, raw = info.partition("|")
+                try:
+                    vopts = json.loads(raw) or {}
+                except json.JSONDecodeError:
+                    vopts = {}
+                device = vopts.get("device") if "bind" in str(vopts.get("o", "")).split(",") else None
+                if device and Path(device).is_dir():
+                    # local "bind" volume: the data lives at the device path (Easypanel: /etc/easypanel/projects/…);
+                    # the mountpoint is empty as soon as no container uses the volume
+                    kind, copy_from = "dir", device
+                    a["notes"].append(f"Volume {src} ist ein Verweis auf {device} – kopiert wird der Ordner selbst")
+                else:
+                    kind, copy_from = ("dir", mp) if mp else ("keep", None)
+            else:
+                kind, copy_from = mount_kind(src), src
+            vname = re.sub(r"[^a-z0-9_-]+", "-", (Path(src).name or Path(tgt).name or "data").lower()).strip("-")[:30] or "data"
+            if any(x["name"] == vname for x in a["mounts"]):
+                vname = f"{vname}-{len(a['mounts'])}"
+            a["mounts"].append({"name": vname, "target": tgt, "source": src, "docker_type": m.get("Type"),
+                                "kind": kind, "copy_from": copy_from if kind in ("dir", "file") else None,
+                                "readonly": bool(m.get("ReadOnly"))})
+            if kind == "keep":
+                a["notes"].append(f"Mount {src} → {tgt} bleibt als Bind-Mount erhalten (nicht kopiert)")
+        for p in (spec.get("EndpointSpec") or {}).get("Ports") or []:
+            if p.get("PublishedPort"):
+                a["ports"].append({"published": p["PublishedPort"], "target": p["TargetPort"],
+                                   "protocol": p.get("Protocol", "tcp")})
+        rt = routes.get(full) or routes.get(service)
+        if rt:
+            a["domains"], a["http_port"], a["path"] = rt["domains"], rt["port"], rt.get("path")
+        else:  # stopped service: Easypanel points its router at its own error page – match by router name
+            for r in routes["__raw__"]:
+                m = re.match(r"^https?-(.+)-\d+$", r["router"])
+                if m and m.group(1) == full:
+                    a["domains"] = sorted(set(a["domains"]) | set(r["domains"]))
+                    a["path"] = r["path"]
+            if a["domains"]:
+                a["http_port"] = None
+                a["notes"].append("Domain gefunden, Ziel-Port aber unbekannt (Dienst war gestoppt) – [http].port in der App-Datei setzen")
+        if any(d.endswith(".easypanel.host") for d in a["domains"]):
+            a["notes"].append("*.easypanel.host-Domains gehören zu Easypanel und funktionieren nach der Deinstallation evtl. nicht mehr")
+        lim = (spec["TaskTemplate"].get("Resources") or {}).get("Limits") or {}
+        if lim.get("NanoCPUs") or lim.get("MemoryBytes"):
+            a["resources"] = {k: v for k, v in (("cpus", round(lim.get("NanoCPUs", 0) / 1e9, 2) or None),
+                                                  ("memory", f"{lim['MemoryBytes'] // 2**20}m" if lim.get("MemoryBytes") else None)) if v}
+        hc = cs.get("Healthcheck")
+        if hc and hc.get("Test"):
+            a["healthcheck"] = {k: v for k, v in (("test", hc["Test"]), ("interval", ns_to_duration(hc.get("Interval"))),
+                                                    ("timeout", ns_to_duration(hc.get("Timeout"))),
+                                                    ("retries", hc.get("Retries"))) if v}
+        if a["replicas"] == 0:
+            a["notes"].append("Dienst war gestoppt (0 Replikas) – wird importiert, aber nicht gestartet")
+        elif a["replicas"] > 1:
+            a["notes"].append(f"{a['replicas']} Replikas – nodectl startet einen Container")
+        if cs.get("Secrets") or cs.get("Configs"):
+            a["notes"].append("Docker-Secrets/Configs werden nicht übernommen – Inhalte bitte als env/Datei ergänzen")
+        if image.startswith("easypanel/"):
+            a["notes"].append("Image wurde von Easypanel gebaut – läuft weiter als fertiges Image; für Auto-Deploy später auf type=dockerfile umstellen")
+        src = find_source(api.get(project), service) if api else None
+        if src:
+            a["api_source"] = src
+            build = src.get("build") if isinstance(src.get("build"), dict) else {}
+            btype = str(build.get("type") or src.get("buildType") or "").lower()
+            if btype and btype != "dockerfile":
+                a["notes"].append(f"Easypanel baute ohne Dockerfile ({btype}) – für Auto-Deploy mit nodectl ein Dockerfile ins Repo legen")
+        apps.append(a)
+    stacks = []
+    for pname, p in compose_projects().items():
+        parts = Path(p["working_dir"]).relative_to(EP_ETC).parts  # projects/<project>/<service>/code
+        project = parts[1] if len(parts) > 1 else pname
+        service = parts[2] if len(parts) > 2 else pname
+        name = app_name(project, service)
+        while name in used:
+            name = (name[:37] + "-c" + str(len(used)))[:40]
+        used.add(name)
+        rt, http_service = None, None
+        for c in p["containers"]:
+            # Easypanel addresses compose services as <project>_<service> in its Traefik config
+            for key in (c["name"], c["name"].rsplit("-", 1)[0], f"{pname}_{c.get('service')}", c.get("service") or ""):
+                if not rt and routes.get(key):
+                    rt, http_service = routes[key], c.get("service")
+        stacks.append({"app": name, "type": "compose", "compose_project": pname, "working_dir": p["working_dir"],
+                       "config_files": [f for f in p["config_files"].split(",") if f], "volumes": p["volumes"],
+                       "containers": p["containers"], "domains": rt["domains"] if rt else [],
+                       "http_port": rt["port"] if rt else None, "http_service": http_service,
+                       "notes": [] if http_service or not rt else ["Compose-Dienst: [http].service in der App-Datei prüfen"]})
+    if not apps and not stacks:
+        warnings.append({"code": "NOTHING_FOUND", "message": "Keine Easypanel-Dienste gefunden"})
+    built = [a["app"] for a in apps if str(a.get("image", "")).startswith("easypanel/")]
+    if built:
+        warnings.append({"code": "EASYPANEL_GIT_BUILDS",
+                         "message": f"{len(built)} Dienste wurden von Easypanel aus Git gebaut ({', '.join(built)}). Der GitHub-Zugang "
+                                    "von Easypanel (Token/App) wird bewusst nicht übernommen: die Apps laufen als fertiges Image weiter, "
+                                    "ohne Auto-Deploy.",
+                         "hint": "Danach je App type=dockerfile + repokey (Lese-Schlüssel) + nctl github-key (Action); "
+                                 "bei GitHub Easypanels Webhook/GitHub-App und Token entfernen"})
+    if foreign:
+        warnings.append({"code": "FOREIGN_SWARM_SERVICES",
+                         "message": f"{len(foreign)} Swarm-Dienste gehören nicht zu Easypanel und werden nicht angefasst: "
+                                    + ", ".join(f["service"] for f in foreign),
+                         "hint": "uninstall nur mit --keep-swarm (sonst würde `docker swarm leave` sie entfernen)"})
+    # Routes in Easypanel's Traefik to targets outside Docker (LAN devices, host services, other servers):
+    # migrate them as type=proxy apps so the domains keep working
+    known = {a["easypanel_service"] for a in apps} | {a["service"] for a in apps}
+    known |= {c["name"] for st in stacks for c in st["containers"]} | {c["name"].rsplit("-", 1)[0] for st in stacks for c in st["containers"]}
+    known |= {f"{st['compose_project']}_{c.get('service')}" for st in stacks for c in st["containers"]}
+    docker_names = set()
+    r = sh(["docker", "ps", "-a", "--format", "{{.Names}}"], check=False)
+    docker_names |= set(r.stdout.split())
+    proxies, foreign_routes, seen = [], [], set()
+    for rr in routes["__raw__"]:
+        if rr["backend"] in known or rr["backend"] in SYSTEM_SERVICES:
+            continue
+        key = (rr["url"], tuple(rr["domains"]), rr["path"])
+        if key in seen:
+            continue  # http- and https-router of the same route
+        seen.add(key)
+        if rr["backend"] in docker_names:  # plain container reachable only via Easypanel's overlay network
+            foreign_routes.append({"backend": rr["backend"], "domains": rr["domains"], "file": rr["file"],
+                                   "reason": "Container-Name als Ziel – nach der Migration nicht mehr auflösbar"})
+            continue
+        base = re.sub(r"[^a-z0-9-]+", "-", rr["domains"][0].split(".")[0].lower()).strip("-")[:30] or "proxy"
+        name = base
+        n = 2
+        while name in used:
+            name, n = f"{base}-{n}", n + 1
+        used.add(name)
+        proxies.append({"app": name, "type": "proxy", "easypanel_service": None, "domains": rr["domains"], "path": rr["path"],
+                        "url": rr["url"], "env": {}, "mounts": [], "ports": [],
+                        "notes": [f"Weiterleitung aus Easypanel (Router {rr['router']}) → {rr['url']}"]})
+    apps += proxies
+    # Domain redirects (custom Traefik rules): attach to the migrated app that serves the target domain,
+    # otherwise one type=redirect app per target
+    by_domain = {d: a for a in apps if a.get("replicas") != 0 for d in (a.get("domains") or [])}
+    redirect_apps: dict[str, dict] = {}
+    for rd in routes.get("__redirects__", []):
+        target_host = rd["to"].split("/")[2].split(":")[0].lower()
+        entry = {k: rd[k] for k in ("from", "to", "permanent", "keep_path")}
+        owner = by_domain.get(target_host)
+        if owner is not None and owner["type"] != "proxy":
+            owner.setdefault("redirects", []).append(entry)
+            owner["notes"].append(f"Umleitung {', '.join(rd['from'])} → {rd['to']} (Router {rd['router']}) übernommen")
+            continue
+        ra = redirect_apps.get(target_host)
+        if ra is None:
+            base = ("redirect-" + re.sub(r"[^a-z0-9-]+", "-", target_host).strip("-"))[:40].rstrip("-")
+            name, n = base, 2
+            while name in used:
+                name, n = f"{base[:37]}-{n}", n + 1
+            used.add(name)
+            ra = redirect_apps[target_host] = {"app": name, "type": "redirect", "easypanel_service": None, "domains": [],
+                                               "redirects": [], "env": {}, "mounts": [], "ports": [], "notes": []}
+        ra["redirects"].append(entry)
+        ra["notes"].append(f"Umleitung aus Easypanel (Router {rd['router']}): {', '.join(rd['from'])} → {rd['to']}")
+    apps += list(redirect_apps.values())
+    if routes.get("__unmapped__"):
+        warnings.append({"code": "CUSTOM_ROUTES_UNMAPPED",
+                         "message": "Eigene Traefik-Regeln, die keine einfache Domain-Umleitung sind, werden nicht übernommen: "
+                                    + ", ".join(u["router"] for u in routes["__unmapped__"]),
+                         "hint": "nach der Migration von Hand nachbilden (inventory.untouched.custom_routes)"})
+    if foreign_routes:
+        warnings.append({"code": "FOREIGN_ROUTES",
+                         "message": "Diese Domains zeigen auf Container außerhalb von Easypanel und fallen nach der Deinstallation weg: "
+                                    + ", ".join(d for r in foreign_routes for d in r["domains"]),
+                         "hint": "diese Dienste vorher als nodectl-App definieren oder weiter über eigenes Routing betreiben"})
+    # Plain containers (not Easypanel) – listed so nobody has to guess that they are safe
+    eps = {a["easypanel_service"] for a in apps if a.get("easypanel_service")} | {f["service"] for f in foreign} | SYSTEM_SERVICES
+    plain, dead = [], []
+    r = sh(["docker", "ps", "-a", "--format", "{{json .}}"], check=False)
+    for line in r.stdout.splitlines():
+        c = json.loads(line)
+        labels = dict(kv.split("=", 1) for kv in c.get("Labels", "").split(",") if "=" in kv)
+        if labels.get("com.docker.swarm.service.name") in eps:
+            continue
+        if labels.get("com.docker.compose.project.working_dir", "").startswith(str(EP_ETC)):
+            continue
+        if c.get("State") == "dead":  # leftovers of removed services (failed removal) – not a workload
+            dead.append(c["ID"][:12])
+            continue
+        plain.append({"name": c["Names"] or c["ID"][:12], "image": c["Image"], "state": c["State"], "ports": c.get("Ports"),
+                      "networks": c.get("Networks"), "uses_easypanel_network": "easypanel" in (c.get("Networks") or "").split(",")})
+    if dead:
+        warnings.append({"code": "DEAD_CONTAINERS", "message": f"{len(dead)} tote Container (Reste gelöschter Dienste) – werden nicht übernommen",
+                         "hint": "aufräumen: docker rm $(docker ps -aq --filter status=dead)"})
+    if any(p["uses_easypanel_network"] for p in plain):
+        warnings.append({"code": "FOREIGN_ON_EASYPANEL_NETWORK",
+                         "message": "Fremde Container hängen am Netz 'easypanel': "
+                                    + ", ".join(p["name"] for p in plain if p["uses_easypanel_network"]),
+                         "hint": "uninstall mit --keep-swarm, damit das Netz bestehen bleibt"})
+    # ports: ranges instead of one entry per port; sender allowlists from DOCKER-USER become allow_from
+    fw, fw_other = docker_user_rules()
+    for a in apps:
+        if a.get("ports"):
+            a["ports"] = collapse_ports(a["ports"])
+    for rule in fw:
+        lo, hi = rule["ports"]
+        hit = [(a, p) for a in apps for p in a.get("ports", [])
+               if p["protocol"] == rule["protocol"] and span(p["target"])[0] <= lo and hi <= span(p["target"])[1]]
+        exact = [(a, p) for a, p in hit if span(p["target"]) == (lo, hi)]
+        if len(exact) == 1 and not exact[0][1].get("allow_from"):
+            a, p = exact[0]
+            p["allow_from"] = [rule["allow"]]
+            p["allow_note"] = rule.get("comment") or "DOCKER-USER"
+            warnings.append({"code": "FIREWALL_RULE_TAKEN_OVER",
+                             "message": f"Absender-Liste für {p['published']}/{p['protocol']} ({a['app']}): nur {rule['allow']}"
+                                        f" (Regel {rule.get('comment') or ''} auf {rule.get('iface') or 'allen Schnittstellen'})",
+                             "hint": "nodectl setzt sie künftig selbst (Root-Dienst nodectl-firewall, IPv4); der Port wird nur noch über IPv4 veröffentlicht"})
+        else:
+            fw_other.append(rule["rule"])
+    if fw_other:
+        warnings.append({"code": "FIREWALL_RULES_UNMAPPED", "message": "Eigene Regeln in DOCKER-USER, die nodectl nicht zuordnen kann: "
+                         + " | ".join(fw_other)[:600], "hint": "bleiben bis zum Neustart aktiv; danach von Hand bzw. per allow_from nachbilden"})
+    units = host_units_referencing([a.get("easypanel_service") for a in apps if a.get("easypanel_service")])
+    for u in units:
+        warnings.append({"code": "HOST_UNIT_REFERENCES_SERVICE",
+                         "message": f"Host-Dienst {u['unit']} ({u['active']}) bezieht sich auf {', '.join(u['services'])} – "
+                                    "nach der Migration gibt es diesen Easypanel-Dienst nicht mehr",
+                         "hint": f"prüfen; wenn seine Aufgabe übernommen ist: systemctl disable --now {u['unit']}"})
+    total = 0
+    for a in apps:
+        for m in a["mounts"]:
+            if m["copy_from"]:
+                r = sh(["du", "-sb", m["copy_from"]], check=False)
+                m["bytes"] = int(r.stdout.split()[0]) if r.returncode == 0 and r.stdout else None
+                total += m["bytes"] or 0
+    return {"apps": apps, "compose": stacks, "data_bytes": total, "warnings": warnings, "api_raw": api,
+            "untouched": {"swarm_services": foreign, "containers": plain, "foreign_routes": foreign_routes,
+                          "custom_routes": routes.get("__unmapped__", [])}}
+
+
+# --------------------------------------------------------------------------- ports, host firewall, host services
+
+def span(v) -> tuple[int, int]:
+    if isinstance(v, int):
+        return v, v
+    a, _, b = str(v).partition("-")
+    return int(a), int(b or a)
+
+
+def collapse_ports(ports: list[dict]) -> list[dict]:
+    """Consecutive 1:1 mappings (Easypanel/Swarm list every port) become one range entry, e.g. "10000-10100"."""
+    out = []
+    for p in sorted(ports, key=lambda x: (x.get("protocol", "tcp"), x["published"])):
+        proto = p.get("protocol", "tcp")
+        if out and out[-1]["protocol"] == proto:
+            la, lb = span(out[-1]["published"])
+            ta, tb = span(out[-1]["target"])
+            if p["published"] == lb + 1 and p["target"] == tb + 1:
+                out[-1]["published"], out[-1]["target"] = f"{la}-{lb + 1}", f"{ta}-{tb + 1}"
+                continue
+        out.append({"published": p["published"], "target": p["target"], "protocol": proto})
+    return out
+
+
+def docker_user_rules() -> tuple[list[dict], list[str]]:
+    """Sender allowlists in DOCKER-USER (`! -s NET … --dport N … -j DROP`) – taken over as allow_from."""
+    r = sh(["iptables", "-S", "DOCKER-USER"], check=False)
+    mapped, other = [], []
+    for ln in (r.stdout or "").splitlines():
+        if not ln.startswith("-A DOCKER-USER") or ln.strip() == "-A DOCKER-USER -j RETURN" or "nodectl:" in ln:
+            continue
+        t = shlex.split(ln)
+        neg, pos_src, proto, dport, iface, target, comment, i = None, None, None, None, None, None, None, 2
+        while i < len(t):
+            if t[i] == "!" and i + 2 < len(t) and t[i + 1] == "-s":
+                neg, i = t[i + 2], i + 3
+                continue
+            key = t[i]
+            val = t[i + 1] if i + 1 < len(t) else None
+            if key == "-s":
+                pos_src = val
+            elif key == "-i":
+                iface = val
+            elif key == "-p":
+                proto = val
+            elif key == "--dport":
+                dport = val
+            elif key == "--comment":
+                comment = val
+            elif key == "-j":
+                target = val
+            i += 2 if key in ("-s", "-i", "-p", "--dport", "--comment", "-j", "-m") else 1
+        if target == "DROP" and neg and not pos_src and proto in ("tcp", "udp") and dport:
+            a, _, b = dport.partition(":")
+            mapped.append({"protocol": proto, "ports": (int(a), int(b or a)), "allow": neg, "iface": iface,
+                           "comment": comment, "rule": ln})
+        else:
+            other.append(ln)
+    return mapped, other
+
+
+def host_units_referencing(names: list[str]) -> list[dict]:
+    """systemd services outside Easypanel that name an Easypanel service (helper scripts, watchers)."""
+    out = []
+    for f in sorted(Path("/etc/systemd/system").glob("*.service")):
+        try:
+            txt = f.read_text(errors="replace")
+        except OSError:
+            continue
+        hay = txt
+        for sc in re.findall(r"(/[\w./-]+\.(?:sh|py))", txt):
+            try:
+                if Path(sc).stat().st_size < 200_000:
+                    hay += Path(sc).read_text(errors="replace")
+            except OSError:
+                pass
+        hits = sorted({n for n in names if n and n in hay})
+        if hits:
+            act = sh(["systemctl", "is-active", f.name], check=False).stdout.strip()
+            out.append({"unit": f.name, "services": hits, "active": act})
+    return out
+
+
+# --------------------------------------------------------------------------- writing nodectl app files
+
+def redirect_lines(a: dict) -> list[str]:
+    out = []
+    for r in a.get("redirects", []):
+        out += ["", "[[redirect]]", f"from = {toml_value(r['from'])}", f"to = {toml_value(r['to'])}"]
+        if not r.get("permanent", True):
+            out.append("permanent = false")
+        if not r.get("keep_path", True):
+            out.append("keep_path = false")
+    return out
+
+
+def app_toml(a: dict) -> str:
+    lines = [f"# migriert aus Easypanel ({a.get('easypanel_service') or a.get('compose_project') or 'Weiterleitung'}) am {now()}",
+             f'name = "{a["app"]}"', f'type = "{a["type"]}"']
+    if a["type"] == "proxy":
+        lines += ["", "[http]", f"domains = {toml_value(a['domains'])}", f"url = {toml_value(a['url'])}"]
+        if a.get("path"):
+            lines.append(f"path = {toml_value(a['path'])}")
+        return "\n".join(lines + redirect_lines(a)) + "\n"
+    if a["type"] == "redirect":
+        return "\n".join(lines + redirect_lines(a)) + "\n"
+    if a["type"] == "database":
+        lines.append(f"engine = {toml_value(a['image'])}")
+    elif a["type"] == "image":
+        lines.append(f"image = {toml_value(a['image'])}")
+    if a.get("easypanel_service"):
+        lines.append(f"aliases = {toml_value([a['easypanel_service']])}   # alter Hostname bleibt erreichbar")
+    if a.get("entrypoint"):
+        lines.append(f"entrypoint = {toml_value(a['entrypoint'])}")
+    if a.get("command"):
+        lines.append(f"command = {toml_value(a['command'])}")
+    if a.get("replicas") == 0:
+        lines.append("# Dienst war in Easypanel gestoppt")
+    if a["type"] == "compose":
+        files = [Path(f).name for f in a.get("config_files", [])] or ["docker-compose.yml"]
+        lines += ["", "[source]", f"compose_project = {toml_value(a['compose_project'])}   # alte Volume-Namen bleiben gültig",
+                  f"compose_file = {toml_value(files[0])}"]
+    if a.get("domains") and not a.get("http_port") and a["type"] != "compose":
+        lines += ["", "# Domain aus Easypanel; Ziel-Port unbekannt, weil der Dienst gestoppt war. Port eintragen und Kommentare entfernen:",
+                  "# [http]", f"# domains = {toml_value(a['domains'])}", "# port = 3000"]
+    elif a.get("domains"):
+        lines += ["", "[http]", f"domains = {toml_value(a['domains'])}", f"port = {a.get('http_port') or 80}"]
+        if a.get("http_service"):
+            lines.append(f"service = {toml_value(a['http_service'])}   # Compose-Dienst, der die Domain bekommt")
+        if a.get("path"):
+            lines.append(f"path = {toml_value(a['path'])}")
+    if a.get("resources"):
+        lines += ["", "[resources]"] + [f"{k} = {toml_value(v)}" for k, v in a["resources"].items()]
+    if a.get("healthcheck"):
+        lines += ["", "[healthcheck]"] + [f"{k} = {toml_value(v)}" for k, v in a["healthcheck"].items()]
+    for m in a.get("mounts", []):
+        lines += ["", "[[volume]]", f"name = {toml_value(m['name'])}", f"mount = {toml_value(m['target'])}"]
+        if m["kind"] == "keep":
+            lines += ['type = "bind"', f"source = {toml_value(m['source'])}", "backup = false"]
+        elif m["kind"] == "file":
+            lines += ['type = "bind"', f"source = {toml_value(str(NC_ROOT / 'files' / a['app'] / m['name']))}", "backup = true"]
+        else:
+            lines.append("backup = true")
+        if m.get("readonly"):
+            lines.append("readonly = true")
+    for p in a.get("ports", []):
+        lines += ["", "[[port]]   # war in Easypanel öffentlich veröffentlicht",
+                  f"published = {toml_value(p['published'])}", f"target = {toml_value(p['target'])}",
+                  f"protocol = {toml_value(p['protocol'])}"]
+        if p.get("allow_from"):
+            lines.append(f"allow_from = {toml_value(p['allow_from'])}   # nur diese Absender (übernommen aus {p.get('allow_note')})")
+    src = a.get("api_source")
+    if src:
+        repo = src.get("repo") or ""
+        if src.get("owner") and repo and "/" not in repo:
+            repo = f"git@github.com:{src['owner']}/{repo}.git"
+        lines += ["", "# Easypanel baute dieses Image aus einem Repo. Für Auto-Deploy so umstellen:",
+                  '# type = "dockerfile"', "# [source]", f"# repo = {toml_value(repo)}",
+                  f"# branch = {toml_value(src.get('ref') or src.get('branch') or 'main')}",
+                  f"# path = {toml_value((src.get('path') or '.').lstrip('/') or '.')}"]
+    return "\n".join(lines + redirect_lines(a)) + "\n"
+
+
+# --------------------------------------------------------------------------- commands
+
+def cmd_inventory(opts):
+    need_root()
+    inv = plan_inventory(opts)
+    w = inv.pop("warnings")
+    inv.pop("api_raw")
+    for a in inv["apps"]:
+        a["env_keys"] = sorted(a.pop("env"))  # never print values
+    free = shutil.disk_usage("/").free
+    if inv["data_bytes"] * 1.1 > free:
+        w.append({"code": "DISK_LOW", "message": f"Export braucht ca. {inv['data_bytes'] // 2**20} MiB, frei: {free // 2**20} MiB",
+                  "hint": "--out auf ein anderes Laufwerk legen"})
+    return emit("inventory", {**inv, "free_bytes": free,
+                              "next": "export --out /root/easypanel-export --confirm easypanel  (stoppt die Dienste!)"}, w)
+
+
+def dir_bytes(path: str) -> int:
+    r = sh(["du", "-sb", path], check=False)
+    try:
+        return int(r.stdout.split()[0])
+    except (IndexError, ValueError):
+        return 0
+
+
+def tar_dir(src: str, dest: Path):
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    sh(["tar", "--numeric-owner", "-czf", str(dest), "-C", src, "."], timeout=7200)
+
+
+def running_task_container(service: str) -> str | None:
+    r = sh(["docker", "ps", "-q", "--filter", f"label=com.docker.swarm.service.name={service}"], check=False)
+    return (r.stdout.split() or [None])[0]
+
+
+def dump_database(a: dict, out: Path) -> dict | None:
+    base = a["image"].split("/")[-1].split(":")[0]
+    cid = running_task_container(a["easypanel_service"])
+    if not cid:
+        return {"skipped": "Container läuft nicht"}
+    if base == "postgres":
+        cmd = 'pg_dumpall -U "${POSTGRES_USER:-postgres}"'
+    elif base in ("mysql", "mariadb"):
+        cmd = ('(command -v mariadb-dump >/dev/null && D=mariadb-dump || D=mysqldump; '
+               '$D --all-databases --single-transaction -uroot -p"${MARIADB_ROOT_PASSWORD:-$MYSQL_ROOT_PASSWORD}")')
+    else:
+        return None
+    dest = out / "dumps" / f"{a['app']}.sql.gz"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with open(dest, "wb") as fh:
+        p1 = subprocess.Popen(["docker", "exec", cid, "sh", "-c", cmd], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        p2 = subprocess.Popen(["gzip", "-c"], stdin=p1.stdout, stdout=fh)
+        p1.stdout.close()
+        _, err = p1.communicate(timeout=7200)
+        p2.wait()
+    if p1.returncode != 0:
+        return {"error": err.decode()[-400:]}
+    return {"file": str(dest.relative_to(out)), "sha256": sha256_file(dest), "bytes": dest.stat().st_size}
+
+
+def wait_scaled_down(service: str, timeout=180):
+    import time
+    end = time.time() + timeout
+    while time.time() < end:
+        if not running_task_container(service):
+            return True
+        time.sleep(2)
+    return False
+
+
+def docker_root() -> str:
+    return sh(["docker", "info", "-f", "{{.DockerRootDir}}"]).stdout.strip() or "/var/lib/docker"
+
+
+def system_services_present() -> dict:
+    """Easypanel's own services (panel, Traefik) with their replica count."""
+    out = {}
+    for s in swarm_services():
+        name = s["Spec"]["Name"]
+        if name in SYSTEM_SERVICES:
+            out[name] = ((s["Spec"].get("Mode") or {}).get("Replicated") or {}).get("Replicas", 1)
+    return out
+
+
+def users_of(source: str) -> list[str]:
+    """Running containers that mount a volume/bind source."""
+    r = sh(["docker", "ps", "-q", "--filter", f"volume={source}"], check=False)
+    return [x for x in r.stdout.split() if x]
+
+
+def move_preflight(inv: dict, out: Path) -> tuple[list[dict], list[str]]:
+    """Fast path checks – nothing is changed here."""
+    problems, plan = [], []
+    for st in inv["compose"]:  # volumes stay where they are (same project name); only the project folder is copied
+        for c in st["containers"]:
+            r = sh(["docker", "inspect", "-f", "{{json .Mounts}}", c["id"]], check=False)
+            try:
+                mts = json.loads(r.stdout or "[]") or []
+            except json.JSONDecodeError:
+                mts = []
+            for mt in mts:
+                src = mt.get("Source", "")
+                if mt.get("Type") == "bind" and src.startswith(str(EP_ETC)) and not src.startswith(st["working_dir"]):
+                    problems.append(f"{st['app']}: Bind-Mount {src} liegt in Easypanels Ordner außerhalb des Projekts")
+        wd_bytes = dir_bytes(st["working_dir"])
+        if wd_bytes > 500 * 2**20:
+            problems.append(f"{st['app']}: Projektordner {wd_bytes // 2**20} MiB – zu groß zum Kopieren im Ausfallfenster")
+        plan.append({"app": st["app"], "volume": ", ".join(st["volumes"]) or "–", "bytes": None,
+                     "action": "bleibt an Ort und Stelle (Compose, gleicher Projektname)",
+                     "to": f"Projektordner ({wd_bytes // 2**10} KiB) wird kopiert"})
+    droot = docker_root()
+    try:
+        dev_docker = os.stat(droot).st_dev
+    except OSError:
+        problems.append(f"Docker-Verzeichnis {droot} nicht lesbar")
+        dev_docker = None
+    base = out if out.exists() else out.parent
+    dev_out = os.stat(base).st_dev if base.exists() else None
+    for a in inv["apps"]:
+        if a["type"] == "database":
+            problems.append(f"{a['app']}: Datenbank-Dienste brauchen den normalen Weg (Dump)")
+        for m in a["mounts"]:
+            if not m.get("copy_from"):
+                continue
+            if m["kind"] != "dir":
+                plan.append({"app": a["app"], "volume": m["name"], "action": "kopieren (Datei)", "from": m["copy_from"]})
+                continue
+            try:
+                dev = os.stat(m["copy_from"]).st_dev
+            except OSError:
+                problems.append(f"{a['app']}: {m['copy_from']} nicht gefunden")
+                continue
+            if dev != dev_docker or dev != dev_out:
+                problems.append(f"{a['app']}: {m['copy_from']} liegt auf einer anderen Platte als Docker bzw. {out} – Verschieben ginge nicht ohne Kopie")
+            plan.append({"app": a["app"], "volume": m["name"], "action": "verschieben (ohne Kopie)", "from": m["copy_from"],
+                         "to": f"{out}/data/{a['app']}/{m['name']}.dir → Volume nc-{a['app']}-{m['name']}",
+                         "bytes": m.get("bytes")})
+    return plan, problems
+
+
+def all_domains(apps: list, stacks: list) -> list[str]:
+    return sorted({d for a in apps + stacks for d in (a.get("domains") or [])
+                   + [x for r in a.get("redirects", []) for x in r["from"]]})
+
+
+def take_over_certs(acme_file: Path, domains: list[str]) -> dict:
+    """Easypanel's certificates → nodectl's acme.json (only if nodectl is installed). Never fatal, never silent."""
+    exe = shutil.which("nodectl") or "/usr/local/bin/nodectl"
+    if not domains or not acme_file.exists() or not Path(exe).exists():
+        return {"added": [], "skipped": [], "error": None}
+    cmd = ["runuser", "-u", "nodectl", "--", exe, "certs", "import", "--domains", ",".join(domains)]
+    with open(acme_file, "rb") as fh:
+        r = subprocess.run(cmd, stdin=fh, capture_output=True, text=True, timeout=180)
+    try:
+        out = json.loads(r.stdout.strip().splitlines()[-1])
+    except (IndexError, json.JSONDecodeError):
+        return {"added": [], "skipped": [], "error": (r.stderr or r.stdout or "keine Ausgabe")[-300:]}
+    if not out.get("ok"):
+        e = out.get("error") or {}
+        return {"added": [], "skipped": [], "error": f"{e.get('code')}: {e.get('message')}"}
+    d = out.get("data") or {}
+    return {"added": d.get("added", []), "skipped": d.get("skipped_existing", []), "error": None}
+
+
+def cmd_export(opts):
+    need_root()
+    out = Path(opts.get("out") or "")
+    if not str(out) or out == Path("."):
+        raise Fail("USAGE", "--out DIR fehlt", None, 2)
+    stop = not opts.get("no-stop")
+    if stop:
+        require_confirm(opts)
+    move = bool(opts.get("move-data"))
+    if (out / "manifest.json").exists() and not opts.get("force"):
+        raise Fail("CONFLICT", f"{out} enthält schon einen Export", "--force oder anderes --out")
+    if move and not stop:
+        raise Fail("USAGE", "--move-data geht nicht mit --no-stop", None, 2)
+    inv = plan_inventory(opts)
+    warnings = inv.pop("warnings")
+    api_raw = inv.pop("api_raw")
+    if move:
+        plan, problems = move_preflight(inv, out)
+        sysvc = system_services_present()
+        foreign = inv.get("untouched", {}).get("swarm_services") or []
+        if foreign:
+            problems.append("fremde Swarm-Dienste: " + ", ".join(str(f.get("name", f)) for f in foreign))
+        if opts.get("dry-run"):
+            return emit("export.dry_run", {"ok_to_proceed": not problems, "problems": problems, "data": plan,
+                                           "pause": sorted(sysvc), "stop": [a["easypanel_service"] for a in inv["apps"] if a.get("replicas")],
+                                           "steps": ["Easypanel-Verwaltung und -Traefik auf 0 (keine Deploys mehr, Ports frei)",
+                                                     "Apps sauber stoppen", "Datenordner verschieben (rename, gleiche Platte)",
+                                                     "dann: init --existing-host --during-migration, import --apply, prüfen, uninstall"],
+                                           "changed": "nichts (Prüflauf)"}, warnings)
+        if problems:
+            raise Fail("MOVE_NOT_POSSIBLE", "Schnellweg nicht möglich: " + "; ".join(problems)[:800],
+                       "normaler Weg: export ohne --move-data (kopiert die Daten)")
+    elif opts.get("dry-run"):
+        raise Fail("USAGE", "--dry-run gibt es nur mit --move-data", None, 2)
+    out.mkdir(parents=True, exist_ok=True)
+    os.chmod(out, 0o700)
+    if not move and inv["data_bytes"] * 1.1 > shutil.disk_usage(out).free:
+        raise Fail("DISK_LOW", "Nicht genug Platz für den Export", f"benötigt ca. {inv['data_bytes'] // 2**20} MiB")
+    manifest = {"version": VERSION, "created": now(), "host": socket.gethostname(), "stopped": stop,
+                "mode": "move" if move else "copy", "export_complete": False, "apps": [], "compose": [],
+                "untouched": inv.get("untouched", {})}
+    if api_raw:
+        (out / "api").mkdir(exist_ok=True)
+        for p, data in api_raw.items():
+            (out / "api" / f"{p}.json").write_text(json.dumps(data, indent=2))
+
+    log("Sicherung der Easypanel-Konfiguration")
+    if EP_ETC.exists():
+        sh(["tar", "--numeric-owner", "-czf", str(out / "easypanel-etc.tar.gz"),
+            "--exclude=etc/easypanel/projects/*/*/volumes", "-C", "/", "etc/easypanel"], timeout=3600)
+        manifest["etc_backup"] = {"file": "easypanel-etc.tar.gz", "sha256": sha256_file(out / "easypanel-etc.tar.gz")}
+
+    acme_src = EP_ETC / "traefik" / "acme.json"
+    if acme_src.exists():
+        (out / "certs").mkdir(exist_ok=True)
+        shutil.copy2(acme_src, out / "certs" / "easypanel-acme.json")
+        os.chmod(out / "certs" / "easypanel-acme.json", 0o600)
+        manifest["certs"] = "certs/easypanel-acme.json"
+
+    if move and manifest.get("certs"):
+        own = sh(["docker", "ps", "-q", "--filter", "label=nodectl.system=traefik"], check=False).stdout.strip()
+        if not own:  # before nodectl's Traefik ever starts: no restart, no race with its first ACME write
+            res = take_over_certs(out / manifest["certs"], all_domains(inv["apps"], inv["compose"]))
+            manifest["certs_early"] = res
+            if res["error"]:
+                warnings.append({"code": "CERTS_NOT_TAKEN", "message": f"Zertifikate nicht vorab übernommen: {res['error']}",
+                                 "hint": "import versucht es noch einmal; sonst holt Traefik neue"})
+
+    log("Datenbank-Dumps (laufende Dienste)")
+    for a in inv["apps"]:
+        if a["type"] == "database" and a.get("easypanel_service"):
+            a["dump"] = dump_database(a, out)
+
+    if move:  # first the panel (no deploys/webhooks anymore) and its Traefik (frees 80/443 for nodectl)
+        manifest["paused_system"] = sysvc
+        (out / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False))
+        for name in sorted(sysvc):
+            log(f"Pausiere {name}")
+            sh(["docker", "service", "scale", "--detach", f"{name}=0"], check=False)
+    if stop:
+        for a in inv["apps"]:
+            if a.get("replicas", 0) > 0:
+                log(f"Stoppe {a['easypanel_service']}")
+                sh(["docker", "service", "scale", "--detach", f"{a['easypanel_service']}=0"], check=False)
+        for a in inv["apps"]:
+            if a.get("replicas", 0) > 0 and not wait_scaled_down(a["easypanel_service"]):
+                warnings.append({"code": "STOP_TIMEOUT", "message": f"{a['easypanel_service']} hat nicht rechtzeitig gestoppt"})
+        for name in sorted(manifest.get("paused_system") or {}):  # Traefik must have released 80/443 before init
+            if not wait_scaled_down(name, timeout=60):
+                warnings.append({"code": "STOP_TIMEOUT", "message": f"{name} hat nicht rechtzeitig gestoppt"})
+        for s in inv["compose"]:
+            ids = [c["id"] for c in s["containers"] if c["state"] == "running"]
+            if ids:
+                sh(["docker", "stop", *ids], check=False, timeout=300)
+    else:
+        warnings.append({"code": "HOT_COPY", "message": "Daten im laufenden Betrieb kopiert – Datenbanken nur über die Dumps sicher"})
+
+    for a in inv["apps"]:
+        log(f"Exportiere {a['app']}")
+        env = a.pop("env")
+        if env:
+            p = out / "env" / f"{a['app']}.env"
+            p.parent.mkdir(exist_ok=True)
+            p.write_text("# migriert aus Easypanel\n" + "".join(f"{k}={env_quote(v)}\n" for k, v in sorted(env.items())))
+            os.chmod(p, 0o600)
+        a["env_keys"] = sorted(env)
+        for m in a["mounts"]:
+            if not m["copy_from"]:
+                continue
+            if m["kind"] == "file":
+                dest = out / "files" / a["app"] / m["name"]
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(m["copy_from"], dest)
+            else:
+                now_bytes = dir_bytes(m["copy_from"])
+                before = m.get("bytes") or 0
+                if before > 1_000_000 and now_bytes < before * 0.05:
+                    if stop:
+                        restart_services(inv["apps"], inv.get("compose") or [])
+                        if move:
+                            restart_system(manifest)
+                    raise Fail("DATA_VANISHED",
+                               f"{a['app']}: {m['copy_from']} hatte bei der Bestandsaufnahme {before // 2**20} MiB, jetzt {now_bytes // 2**10} KiB – "
+                               "Export abgebrochen, nichts gelöscht",
+                               "Dienste wurden wieder gestartet; Volume-Typ prüfen (docker volume inspect)")
+                if move:
+                    busy = users_of(m["source"]) if m.get("source") else []
+                    if busy:  # still mounted by a running container: never move data that is in use
+                        restore_moved({"apps": manifest["apps"] + [a]}, out)
+                        restart_services(inv["apps"], inv.get("compose") or [])
+                        restart_system(manifest)
+                        raise Fail("DATA_IN_USE", f"{a['app']}: {m['source']} wird noch von Container {busy[0][:12]} benutzt – "
+                                   "abgebrochen, alles wieder gestartet")
+                    dest = out / "data" / a["app"] / f"{m['name']}.dir"
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    log(f"Verschiebe {m['copy_from']} → {dest}")
+                    os.rename(m["copy_from"], dest)
+                    m["moved"] = {"dir": str(dest.relative_to(out)), "from": m["copy_from"], "bytes": now_bytes}
+                    manifest.setdefault("moved", []).append({"app": a["app"], "volume": m["name"], "dir": str(dest), "from": m["copy_from"]})
+                    (out / "manifest.json").write_text(json.dumps({**manifest, "apps": manifest["apps"] + [a]}, indent=2, ensure_ascii=False))
+                    continue
+                dest = out / "data" / a["app"] / f"{m['name']}.tar.gz"
+                tar_dir(m["copy_from"], dest)
+                m["copied_bytes"] = now_bytes
+            m["archive"] = {"file": str(dest.relative_to(out)), "sha256": sha256_file(dest), "bytes": dest.stat().st_size}
+        if opts.get("save-images") and str(a.get("image", "")).startswith("easypanel/"):
+            dest = out / "images" / f"{a['app']}.tar"
+            dest.parent.mkdir(exist_ok=True)
+            sh(["docker", "save", "-o", str(dest), a["image"]], timeout=3600)
+            a["image_archive"] = str(dest.relative_to(out))
+        (out / "apps").mkdir(exist_ok=True)
+        (out / "apps" / f"{a['app']}.toml").write_text(app_toml(a))
+        manifest["apps"].append(a)
+
+    for s in inv["compose"]:
+        log(f"Exportiere Compose-Projekt {s['compose_project']}")
+        dest = out / "src" / f"{s['app']}.tar.gz"
+        tar_dir(s["working_dir"], dest)
+        s["src_archive"] = {"file": str(dest.relative_to(out)), "sha256": sha256_file(dest)}
+        s["volume_archives"] = {}
+        if move:
+            s["volumes_in_place"] = list(s["volumes"])
+        for v in ([] if move else s["volumes"]):
+            mp = sh(["docker", "volume", "inspect", "-f", "{{.Mountpoint}}", v]).stdout.strip()
+            vd = out / "data" / s["app"] / f"{v}.tar.gz"
+            tar_dir(mp, vd)
+            s["volume_archives"][v] = {"file": str(vd.relative_to(out)), "sha256": sha256_file(vd)}
+        envf = Path(s["working_dir"]) / ".env"
+        if envf.exists():
+            (out / "env").mkdir(exist_ok=True)
+            shutil.copy2(envf, out / "env" / f"{s['app']}.env")
+            os.chmod(out / "env" / f"{s['app']}.env", 0o600)
+        (out / "apps").mkdir(exist_ok=True)
+        (out / "apps" / f"{s['app']}.toml").write_text(app_toml(s))
+        manifest["compose"].append(s)
+
+    manifest["export_complete"] = True
+    manifest["finished"] = now()
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False))
+    os.chmod(out / "manifest.json", 0o600)
+    for a in manifest["apps"]:
+        if isinstance(a.get("dump"), dict) and a["dump"].get("error"):
+            warnings.append({"code": "DUMP_FAILED", "message": f"Dump {a['app']}: {a['dump']['error'][:200]}",
+                             "hint": "Rohdaten wurden trotzdem kopiert (Dienst war gestoppt)"})
+    summary = [{"app": a["app"], "type": a["type"], "domains": a.get("domains"), "ports": a.get("ports"),
+                "volumes": [m["name"] for m in a["mounts"]], "notes": a["notes"]} for a in manifest["apps"]]
+    summary += [{"app": s["app"], "type": "compose", "domains": s["domains"], "volumes": s["volumes"], "notes": s["notes"]}
+                for s in manifest["compose"]]
+    if move:
+        return emit("export", {"bundle": str(out), "apps": summary, "services_stopped": stop, "mode": "move",
+                               "moved": manifest.get("moved", []), "paused": sorted(manifest.get("paused_system", {})),
+                               "next": ["init.sh --existing-host --during-migration", f"import --bundle {out} --apply",
+                                        "prüfen", f"uninstall --bundle {out} --confirm easypanel"],
+                               "abort": f"resume --bundle {out}  (schiebt die Daten zurück, startet Easypanel wieder)"}, warnings)
+    return emit("export", {"bundle": str(out), "apps": summary, "services_stopped": stop,
+                           "next": [f"uninstall --bundle {out} --confirm easypanel", "init.sh --email …",
+                                    f"import --bundle {out} --apply"],
+                           "abort": f"resume --bundle {out}  (startet die Easypanel-Dienste wieder)"}, warnings)
+
+
+def load_manifest(opts) -> tuple[Path, dict]:
+    b = Path(opts.get("bundle") or "")
+    mf = b / "manifest.json"
+    if not mf.exists():
+        raise Fail("NOT_FOUND", f"Kein Export unter {b}", "--bundle DIR (Ausgabe von export)")
+    return b, json.loads(mf.read_text())
+
+
+def moved_location(b: Path, mnt: dict) -> Path | None:
+    """Where moved data is now: in the bundle, or already inside the nodectl volume."""
+    mv = mnt.get("moved") or {}
+    cands = ([mv["into"]] if mv.get("into") else []) + ([str(b / mv["dir"])] if mv.get("dir") else [])
+    for c in cands:
+        if Path(c).is_dir():
+            return Path(c)
+    return None
+
+
+def restore_moved(m: dict, b: Path) -> list[str]:
+    """Way back: put moved data directories where Easypanel expects them."""
+    back = []
+    for a in m.get("apps", []):
+        for mnt in a.get("mounts", []):
+            mv = mnt.get("moved")
+            if not mv:
+                continue
+            src = moved_location(b, mnt)
+            if src and not Path(mv["from"]).exists():
+                os.rename(src, mv["from"])
+                if mv.get("into"):  # the nodectl volume keeps an empty _data
+                    Path(mv["into"]).mkdir(exist_ok=True)
+                mv.pop("into", None)
+                back.append(mv["from"])
+    return back
+
+
+def restart_system(m: dict) -> list[str]:
+    started = []
+    for name, rep_ in sorted((m.get("paused_system") or {}).items()):
+        if sh(["docker", "service", "scale", "--detach", f"{name}={rep_ or 1}"], check=False).returncode == 0:
+            started.append(name)
+    return started
+
+
+def verify_bundle(b: Path, m: dict, full: bool) -> list[str]:
+    problems = []
+    for x in m["apps"]:
+        for mnt in x["mounts"]:
+            if mnt.get("moved") and not moved_location(b, mnt):
+                problems.append(f"verschobene Daten fehlen: {mnt['moved'].get('dir')}")
+    files = [a["archive"] for x in m["apps"] for a in x["mounts"] if a.get("archive")]
+    files += [x["src_archive"] for x in m["compose"]] + [v for x in m["compose"] for v in x["volume_archives"].values()]
+    for f in files:
+        p = b / f["file"]
+        if not p.exists():
+            problems.append(f"fehlt: {f['file']}")
+        elif full and sha256_file(p) != f["sha256"]:
+            problems.append(f"Prüfsumme falsch: {f['file']}")
+    return problems
+
+
+def restart_services(apps: list, stacks: list) -> list:
+    started = []
+    for a in apps:
+        if a.get("easypanel_service") and (a.get("replicas") or 0) > 0:
+            r = sh(["docker", "service", "scale", "--detach", f"{a['easypanel_service']}={a['replicas']}"], check=False)
+            if r.returncode == 0:
+                started.append(a["easypanel_service"])
+    for s in stacks:
+        ids = [c["id"] for c in s["containers"] if c["state"] == "running"]
+        if ids and sh(["docker", "start", *ids], check=False).returncode == 0:
+            started.append(s["compose_project"])
+    return started
+
+
+def cmd_resume(opts):
+    need_root()
+    b, m = load_manifest(opts)
+    back = []
+    if m.get("mode") == "move":
+        if not EP_ETC.exists():
+            raise Fail("CONFLICT", "Easypanel ist schon abgebaut – Rückweg nur über Neuinstallation", f"{b}/easypanel-etc.tar.gz")
+        # nodectl must let go of the data and the ports first – and forget the app, so its watchdog
+        # does not bring it back next to the restarted Easypanel service
+        import time
+        for a in m["apps"] + m["compose"]:
+            af = NC_ROOT / "apps" / f"{a['app']}.toml"
+            if af.exists():
+                (NC_ROOT / "apps" / ".removed").mkdir(exist_ok=True)
+                shutil.move(str(af), str(NC_ROOT / "apps" / ".removed" / f"{a['app']}.resume-{time.strftime('%Y%m%d-%H%M%S')}.toml"))
+            ids = sh(["docker", "ps", "-aq", "--filter", f"label=nodectl.app={a['app']}"], check=False).stdout.split()
+            if ids:
+                sh(["docker", "rm", "-f", *ids], check=False)
+        sh(["docker", "stop", "traefik"], check=False)
+        back = restore_moved(m, b)
+        (b / "manifest.json").write_text(json.dumps(m, indent=2, ensure_ascii=False))
+        for st in m["compose"]:
+            ids = sh(["docker", "ps", "-aq", "--no-trunc", "--filter", f"label=com.docker.compose.project={st['compose_project']}"],
+                     check=False).stdout.split()
+            nodectl_owned = [i for i in ids if sh(["docker", "inspect", "-f", "{{index .Config.Labels \"nodectl.app\"}}", i],
+                                                  check=False).stdout.strip()]
+            if nodectl_owned:
+                sh(["docker", "rm", "-f", *nodectl_owned], check=False)
+            left = sh(["docker", "ps", "-aq", "--filter", f"label=com.docker.compose.project={st['compose_project']}"],
+                      check=False).stdout.split()
+            originals = [c["id"][:12] for c in st["containers"]]
+            if not all(any(x.startswith(o) or o.startswith(x) for x in left) for o in originals):
+                files = []
+                for f in st.get("config_files") or []:
+                    files += ["-f", f]
+                sh(["docker", "compose", "-p", st["compose_project"], "--project-directory", st["working_dir"], *files,
+                    "up", "-d"], check=False, timeout=600)
+                back.append(f"compose {st['compose_project']} aus Easypanels Dateien neu gestartet")
+    started = restart_services(m["apps"], m["compose"]) + restart_system(m)
+    return emit("resume", {"started": started, "data_moved_back": back,
+                           "note": "Easypanel läuft wie vorher; der Export bleibt liegen"})
+
+
+def cmd_uninstall(opts):
+    need_root()
+    require_confirm(opts)
+    b, m = load_manifest(opts)
+    if not m.get("export_complete"):
+        raise Fail("CONFLICT", "Export ist unvollständig – Deinstallation verweigert")
+    problems = verify_bundle(b, m, full=True)
+    if problems:
+        raise Fail("CONFLICT", "Export fehlerhaft: " + "; ".join(problems[:5]), "export erneut ausführen")
+    if m.get("mode") == "move":  # fast path: Easypanel goes only after the data sits in the nodectl volumes
+        waiting = [f"{a['app']}/{x['name']}" for a in m["apps"] for x in a["mounts"] if x.get("moved") and not x["moved"].get("into")]
+        if waiting:
+            raise Fail("CONFLICT", "Schnellweg: Daten sind noch nicht übernommen (" + ", ".join(waiting) + ") – Easypanel bleibt",
+                       f"zuerst import --bundle {b} --apply (oder resume für den Rückweg)")
+    # re-check right now: anything in the swarm that is not ours?
+    ours = {a["easypanel_service"] for a in m["apps"] if a.get("easypanel_service")} | SYSTEM_SERVICES
+    current = [s["Spec"]["Name"] for s in swarm_services()]
+    foreign_now = [x for x in current if x not in ours]
+    keep_swarm = bool(opts.get("keep-swarm"))
+    if foreign_now and not keep_swarm:
+        raise Fail("FOREIGN_SWARM_SERVICES",
+                   "Im Swarm laufen Dienste, die nicht zu Easypanel gehören: " + ", ".join(foreign_now)
+                   + ". `docker swarm leave` würde sie entfernen – abgebrochen, nichts verändert.",
+                   "uninstall … --keep-swarm  (entfernt nur Easypanel, Swarm bleibt)")
+    removed = []
+    svcs = [a["easypanel_service"] for a in m["apps"] if a.get("easypanel_service")] + sorted(SYSTEM_SERVICES)
+    for s in svcs:
+        if sh(["docker", "service", "rm", s], check=False).returncode == 0:
+            removed.append(s)
+    for s in m["compose"]:
+        if m.get("mode") == "move":  # imported already: same names, now nodectl's – never remove them here
+            continue
+        ids = [c["id"] for c in s["containers"]]
+        if ids:
+            sh(["docker", "rm", "-f", *ids], check=False)
+    import time
+    time.sleep(5)
+    left_swarm = False if keep_swarm else sh(["docker", "swarm", "leave", "--force"], check=False).returncode == 0
+    etc_removed = False
+    etc_moved_to = None
+    if EP_ETC.exists() and not opts.get("keep-etc"):
+        # moved, not deleted: Easypanel keeps volume data under /etc/easypanel/projects – delete only after checking
+        etc_moved_to = Path("/root") / f"easypanel-etc.removed-{time.strftime('%Y%m%d-%H%M%S')}"
+        shutil.move(str(EP_ETC), str(etc_moved_to))
+        etc_removed = True
+    time.sleep(3)
+    own_traefik = "traefik" in sh(["docker", "ps", "--filter", "label=nodectl.system=traefik", "--format", "{{.Names}}"],
+                                  check=False).stdout.split()
+    ports_busy = [] if own_traefik else [p for p in (80, 443) if port_busy(p)]
+    w = []
+    if ports_busy:
+        w.append({"code": "PORTS_BUSY", "message": f"Ports {ports_busy} sind noch belegt", "hint": "ss -ltnp prüfen, dann init.sh"})
+    untouched_running = [c["name"] for c in m.get("untouched", {}).get("containers", []) if c.get("state") == "running"]
+    still = sh(["docker", "ps", "--format", "{{.Names}}"], check=False).stdout.split()
+    missing = [n for n in untouched_running if n not in still]
+    if missing:
+        w.append({"code": "FOREIGN_CONTAINER_GONE", "message": "Diese fremden Container liefen vorher und jetzt nicht: " + ", ".join(missing)})
+    return emit("uninstall", {"services_removed": removed, "left_swarm": left_swarm, "kept_swarm": keep_swarm,
+                              "etc_removed": etc_removed, "etc_moved_to": str(etc_moved_to) if etc_moved_to else None,
+                              "untouched_still_running": [n for n in untouched_running if n in still],
+                              "kept": "Docker-Volumes und Images bleiben erhalten (kein prune)",
+                              "restore_easypanel": f"Notfall: Easypanel neu installieren, dann {b}/easypanel-etc.tar.gz nach / entpacken",
+                              "next": ["init.sh --email …", f"import --bundle {b} --apply",
+                                       f"erst nach erfolgreicher Prüfung löschen: {etc_moved_to}" if etc_moved_to else ""]}, w)
+
+
+def port_busy(port: int) -> bool:
+    import socket as _s
+    s = _s.socket()
+    s.setsockopt(_s.SOL_SOCKET, _s.SO_REUSEADDR, 1)
+    try:
+        s.bind(("0.0.0.0", port))
+        return False
+    except OSError:
+        return True
+    finally:
+        s.close()
+
+
+def volume_mountpoint(name: str, labels: dict) -> str:
+    if sh(["docker", "volume", "inspect", name], check=False).returncode != 0:
+        args = ["docker", "volume", "create"]
+        for k, v in labels.items():
+            args += ["--label", f"{k}={v}"]
+        sh(args + [name])
+    return sh(["docker", "volume", "inspect", "-f", "{{.Mountpoint}}", name]).stdout.strip()
+
+
+def restore_into(archive: Path, target: str, force: bool) -> str:
+    t = Path(target)
+    if any(t.iterdir()) and not force:
+        return "übersprungen (Ziel nicht leer)"
+    sh(["tar", "--numeric-owner", "-xzf", str(archive), "-C", target], timeout=7200)
+    return "wiederhergestellt"
+
+
+def as_nodectl(args: list[str]) -> dict:
+    exe = shutil.which("nodectl") or "/usr/local/bin/nodectl"
+    cmd = ["runuser", "-u", "nodectl", "--", exe, *args] if shutil.which("runuser") else [exe, *args]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=3600,
+                       env={**os.environ, "NODECTL_ACTOR": "migrate-easypanel"})
+    try:
+        return json.loads(r.stdout.strip().splitlines()[-1])
+    except (IndexError, json.JSONDecodeError):
+        return {"ok": False, "error": {"code": "INTERNAL", "message": (r.stderr or r.stdout)[-400:]}}
+
+
+def chown_nodectl(*paths: Path):
+    if sh(["id", "nodectl"], check=False).returncode == 0:
+        for p in paths:
+            if p.exists():
+                sh(["chown", "-R", "nodectl:nodectl", str(p)], check=False)
+
+
+def rewrite_easypanel_networks(sd: Path) -> list:
+    """Compose files that join Easypanel's external network (easypanel-<project>) are switched to nodectl's
+    'edge' network, so services keep reaching the migrated apps after Easypanel is gone. Line-based on purpose
+    (no YAML library on the node); the original stays next to it as <file>.easypanel."""
+    changed = []
+    for f in sorted(sd.glob("*compose*.y*ml")):
+        if f.name.endswith(".easypanel"):
+            continue
+        lines = f.read_text().splitlines(keepends=True)
+        top, names, cur, in_nets = [], set(), None, False
+        for ln in lines:  # find external networks named easypanel* in the top-level networks: block
+            if re.match(r"^\S", ln):
+                in_nets, cur = ln.split("#")[0].strip() == "networks:", None
+                continue
+            if not in_nets:
+                continue
+            mk = re.match(r"^  ([A-Za-z0-9_.-]+)\s*:", ln)
+            if mk:
+                cur = mk.group(1)
+            elif cur and cur.startswith("easypanel") and re.match(r"^\s+external\s*:\s*true\b", ln):
+                names.add(cur)
+        if not names or re.search(r"^  edge\s*:", "".join(lines), re.M):
+            continue
+        pat = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+        rx_key = re.compile(rf"^(\s+)({pat})(\s*:.*)$")
+        rx_item = re.compile(rf"^(\s*-\s*)({pat})(\s*(?:#.*)?)$")
+        new = []
+        for ln in lines:
+            body, nl = (ln[:-1], "\n") if ln.endswith("\n") else (ln, "")
+            m1, m2 = rx_key.match(body), rx_item.match(body)
+            if m1:
+                body = m1.group(1) + "edge" + m1.group(3)
+            elif m2:
+                body = m2.group(1) + "edge" + m2.group(3)
+            new.append(body + nl)
+        if new != lines:
+            shutil.copy2(f, f.with_name(f.name + ".easypanel"))
+            f.write_text("".join(new))
+            changed.append({"file": f.name, "networks": sorted(names)})
+    return changed
+
+
+def cmd_import(opts):
+    need_root()
+    b, m = load_manifest(opts)
+    if not m.get("export_complete"):
+        raise Fail("CONFLICT", "Export ist unvollständig")
+    if not (NC_ROOT / "apps").exists() or not (shutil.which("nodectl") or Path("/usr/local/bin/nodectl").exists()):
+        raise Fail("CONFLICT", "nodectl ist auf diesem Knoten nicht eingerichtet", "zuerst init.sh / nctl node init")
+    problems = verify_bundle(b, m, full=False)
+    if problems:
+        raise Fail("CONFLICT", "Export unvollständig: " + "; ".join(problems[:5]))
+    force = bool(opts.get("force"))
+    results, warnings = [], []
+    for a in m["apps"] + m["compose"]:
+        name = a["app"]
+        res = {"app": name, "type": a["type"], "volumes": {}}
+        dst = NC_ROOT / "apps" / f"{name}.toml"
+        if dst.exists() and not force:
+            res["skipped"] = "App-Datei existiert schon (--force zum Überschreiben)"
+            results.append(res)
+            continue
+        shutil.copy2(b / "apps" / f"{name}.toml", dst)
+        if (b / "env" / f"{name}.env").exists():
+            shutil.copy2(b / "env" / f"{name}.env", NC_ROOT / "env" / f"{name}.env")
+            os.chmod(NC_ROOT / "env" / f"{name}.env", 0o600)
+        if a.get("image_archive"):
+            sh(["docker", "load", "-i", str(b / a["image_archive"])], timeout=3600)
+        for mnt in a.get("mounts", []):
+            if mnt.get("moved"):
+                vname = f"nc-{name}-{mnt['name']}"
+                mp = volume_mountpoint(vname, {"nodectl.app": name, "nodectl.volume": mnt["name"], "nodectl.backup": "true"})
+                src = moved_location(b, mnt)
+                if src and Path(mp) == src:
+                    res["volumes"][mnt["name"]] = "schon verschoben"
+                    continue
+                if not src:
+                    raise Fail("CONFLICT", f"{name}: verschobene Daten nicht gefunden ({mnt['moved'].get('dir')})")
+                if any(Path(mp).iterdir()):
+                    raise Fail("CONFLICT", f"{name}: Volume {vname} ist nicht leer – nichts verschoben", "resume --bundle … für den Rückweg")
+                if os.stat(src).st_dev != os.stat(Path(mp).parent).st_dev:
+                    raise Fail("CONFLICT", f"{name}: Volume liegt auf einer anderen Platte – nichts verschoben")
+                os.rmdir(mp)
+                os.rename(src, mp)
+                mnt["moved"]["into"] = mp
+                (b / "manifest.json").write_text(json.dumps(m, indent=2, ensure_ascii=False))
+                res["volumes"][mnt["name"]] = "verschoben (ohne Kopie)"
+                continue
+            if not mnt.get("archive"):
+                continue
+            if mnt["kind"] == "file":
+                fd = NC_ROOT / "files" / name
+                fd.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(b / mnt["archive"]["file"], fd / mnt["name"])
+                res["volumes"][mnt["name"]] = "Datei kopiert"
+                continue
+            vname = f"nc-{name}-{mnt['name']}"
+            mp = volume_mountpoint(vname, {"nodectl.app": name, "nodectl.volume": mnt["name"], "nodectl.backup": "true"})
+            res["volumes"][mnt["name"]] = restore_into(b / mnt["archive"]["file"], mp, force)
+        if a["type"] == "compose":
+            sd = NC_ROOT / "src" / name
+            sd.mkdir(parents=True, exist_ok=True)
+            sh(["tar", "-xzf", str(b / a["src_archive"]["file"]), "-C", str(sd)])
+            nets = rewrite_easypanel_networks(sd)
+            if nets:
+                res["networks"] = nets
+                warnings.append({"code": "COMPOSE_NETWORK_SWITCHED", "app": name,
+                                 "message": f"{name}: Easypanel-Netz {', '.join(n for c in nets for n in c['networks'])} durch 'edge' ersetzt",
+                                 "hint": "Original liegt als <datei>.easypanel daneben"})
+            for v, arc in a.get("volume_archives", {}).items():
+                vol = v[len(a["compose_project"]) + 1:] if v.startswith(a["compose_project"] + "_") else v
+                mp = volume_mountpoint(v, {"com.docker.compose.project": a["compose_project"], "com.docker.compose.volume": vol})
+                res["volumes"][v] = restore_into(b / arc["file"], mp, force)
+        results.append(res)
+    chown_nodectl(NC_ROOT / "apps", NC_ROOT / "env", NC_ROOT / "src", NC_ROOT / "files")
+
+    # take over Easypanel's certificates for the migrated domains: no Let's Encrypt wait, no rate limits
+    certs_taken, certs_present = list((m.get("certs_early") or {}).get("added") or []), []
+    if m.get("certs") and (b / m["certs"]).exists():
+        doms = all_domains(m["apps"], m["compose"])
+        res = take_over_certs(b / m["certs"], doms)
+        certs_taken += res["added"]
+        certs_present = res["skipped"]
+        if res["error"]:
+            warnings.append({"code": "CERTS_NOT_TAKEN", "message": f"Zertifikate nicht übernommen: {res['error']}",
+                             "hint": "Traefik holt neue bei Let's Encrypt (wenige Sekunden je Domain)"})
+        missing = [d for d in doms if d not in certs_taken and d not in certs_present]
+        if missing and not res["error"]:
+            warnings.append({"code": "CERTS_NOT_IN_EASYPANEL", "message": "Kein Easypanel-Zertifikat für: " + ", ".join(missing)[:300],
+                             "hint": "Traefik holt sie neu"})
+
+    if opts.get("apply"):
+        order = sorted((r for r in results if not r.get("skipped")), key=lambda r: r["type"] != "database")
+        stopped = {a["app"] for a in m["apps"] if a.get("replicas") == 0}
+        for r in order:
+            if r["app"] in stopped:
+                as_nodectl(["app", "stop", r["app"], "--reason", "war in Easypanel gestoppt"])
+                r["apply"] = "nicht gestartet (war in Easypanel gestoppt) – starten mit: nodectl app start " + r["app"]
+                continue
+            log(f"apply {r['app']}")
+            out = as_nodectl(["apply", r["app"]])
+            r["apply"] = "ok" if out.get("ok") else out.get("error")
+            warnings += [{**w, "app": r["app"]} for w in out.get("warnings", [])]
+    return emit("import", {"apps": results, "certificates_taken_over": sorted(set(certs_taken)),
+                           "certificates_already_present": certs_present,
+                           "next": ["nodectl status", "Domains im Browser prüfen (Zertifikate werden neu ausgestellt)",
+                                    "env check <app> für jede App"]}, warnings)
+
+
+def parse(argv):
+    flags_with_value = {"out", "bundle", "confirm", "api-url"}
+    pos, opts, i = [], {}, 0
+    while i < len(argv):
+        a = argv[i]
+        if a.startswith("--"):
+            k = a[2:]
+            if "=" in k:
+                k, v = k.split("=", 1)
+                opts[k] = v
+            elif k in flags_with_value and i + 1 < len(argv):
+                opts[k] = argv[i + 1]
+                i += 1
+            else:
+                opts[k] = True
+        else:
+            pos.append(a)
+        i += 1
+    return (pos[0] if pos else "help"), opts
+
+
+def main(argv):
+    cmd, opts = parse(argv)
+    handlers = {"inventory": cmd_inventory, "export": cmd_export, "resume": cmd_resume,
+                "uninstall": cmd_uninstall, "import": cmd_import}
+    try:
+        if cmd not in handlers:
+            return emit("help", {"version": VERSION, "usage": __doc__.strip().splitlines()})
+        return handlers[cmd](opts)
+    except Fail as f:
+        err = {"code": f.code, "message": f.message, **({"hint": f.hint} if f.hint else {})}
+        print(json.dumps({"ok": False, "command": f"migrate.{cmd}", "node": socket.gethostname(), "error": err},
+                         ensure_ascii=False))
+        return f.exit_code
+    except Exception as e:
+        print(json.dumps({"ok": False, "command": f"migrate.{cmd}", "node": socket.gethostname(),
+                          "error": {"code": "INTERNAL", "message": f"{type(e).__name__}: {e}"}}, ensure_ascii=False))
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

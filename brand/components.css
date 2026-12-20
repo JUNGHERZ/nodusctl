@@ -1,0 +1,61 @@
+/* Nodus – CSS-only components. Every value comes from tokens.css. */
+
+.nds-btn {
+  display: inline-flex; align-items: center; gap: var(--space-2);
+  font-family: var(--font-sans); font-size: 15px; line-height: 20px; font-weight: 700;
+  padding: var(--space-3) calc(var(--space-4) + var(--space-1));
+  border-radius: var(--radius-md); border: 1.5px solid transparent;
+  cursor: pointer; text-decoration: none; transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+}
+.nds-btn:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.nds-btn--primary { background: var(--accent); color: var(--on-accent); }
+.nds-btn--primary:hover { background: var(--accent-strong); }
+.nds-btn--secondary { background: transparent; color: var(--ink); border-color: var(--line-strong); }
+.nds-btn--secondary:hover { border-color: var(--accent); color: var(--accent); }
+.nds-btn--ghost { background: transparent; color: var(--accent); padding-left: var(--space-2); padding-right: var(--space-2); }
+.nds-btn--ghost:hover { color: var(--accent-strong); text-decoration: underline; text-underline-offset: 3px; }
+.nds-btn[disabled] { opacity: .45; cursor: not-allowed; }
+.nds-btn__mono { font-family: var(--font-mono); font-weight: 600; }
+
+.nds-term {
+  background: var(--terminal-bg); color: var(--terminal-ink);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-card);
+  font-family: var(--font-mono); font-size: 14px; line-height: 22px;
+  overflow: hidden; border: 1px solid var(--line);
+}
+.nds-term__bar {
+  display: flex; align-items: center; gap: var(--space-2);
+  padding: var(--space-2) var(--space-4); border-bottom: 1px solid rgba(232, 244, 246, .12);
+  font-family: var(--font-sans); font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--terminal-muted);
+}
+.nds-term__knot { width: 8px; height: 8px; border-radius: var(--radius-pill); background: var(--signal); }
+.nds-term__body { margin: 0; padding: var(--space-4); white-space: pre; overflow-x: auto; }
+.nds-term__prompt { color: var(--terminal-prompt); font-weight: 600; }
+.nds-term__cmd { color: var(--terminal-ink); font-weight: 600; }
+.nds-term__muted { color: var(--terminal-muted); }
+.nds-term__ok { color: var(--gischt); }
+.nds-term__warn { color: var(--terminal-warn); }
+
+.nds-pill {
+  display: inline-flex; align-items: center; gap: var(--space-2);
+  font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-weight: 700;
+  padding: var(--space-1) var(--space-3); border-radius: var(--radius-pill);
+  background: var(--surface); color: var(--ink); border: 1px solid var(--line);
+}
+.nds-pill::before { content: ""; width: 8px; height: 8px; border-radius: var(--radius-pill); background: currentColor; }
+.nds-pill--ok { color: var(--ok); }
+.nds-pill--warn { color: var(--warn); }
+.nds-pill--fail { color: var(--fail); }
+.nds-pill--info::before { background: var(--signal); }
+.nds-pill > span { color: var(--ink); }
+
+.nds-wave { display: block; width: 100%; height: var(--space-24); color: var(--surface-inverse); }
+.nds-wave__fill { fill: currentColor; }
+.nds-wave__line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.nds-wave--animated .nds-wave__line { animation: nds-drift 14s linear infinite; }
+@keyframes nds-drift { from { transform: translateX(0); } to { transform: translateX(-360px); } }
+@media (prefers-reduced-motion: reduce) {
+  .nds-wave--animated .nds-wave__line { animation: none; }
+  .nds-btn { transition: none; }
+}

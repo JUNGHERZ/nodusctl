@@ -1,0 +1,107 @@
+/* Nodus — generated from tokens.json (brand/source/README). Dark: <html data-theme="dark">, automatic via prefers-color-scheme below. */
+
+@font-face { font-family: "Manrope"; src: url("./fonts/manrope-latin-500.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Manrope"; src: url("./fonts/manrope-latin-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Manrope"; src: url("./fonts/manrope-latin-800.woff2") format("woff2"); font-weight: 800; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("./fonts/jetbrains-mono-latin-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("./fonts/jetbrains-mono-latin-600.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+
+:root, [data-theme="light"] {
+  --tiefsee: #0b2545;
+  --petrol: #13798c;
+  --petrol-dunkel: #0e5f6e;
+  --gischt: #2ec4b6;
+  --nebel: #e8f4f6;
+  --boje: #ff7a3d;
+  --schiefer: #5c6b7a;
+  --weiss: #ffffff;
+  --bg: var(--weiss);
+  --surface: var(--nebel);
+  --surface-inverse: var(--tiefsee);
+  --ink: var(--tiefsee);
+  --ink-muted: var(--schiefer);
+  --ink-inverse: var(--weiss);
+  --accent: var(--petrol);
+  --accent-strong: var(--petrol-dunkel);
+  --on-accent: var(--weiss);
+  --line: #cfe0e4;
+  --line-strong: var(--schiefer);
+  --signal: var(--boje);
+  --ok: var(--petrol);
+  --warn: #b4520f;
+  --fail: #c2413a;
+  --terminal-bg: var(--tiefsee);
+  --terminal-ink: var(--nebel);
+  --terminal-muted: #9db2c4;
+  --terminal-prompt: var(--gischt);
+  --terminal-warn: #ffb59e;
+  --shadow-card: 0 1px 2px rgba(11,37,69,0.06), 0 8px 24px rgba(11,37,69,0.08);
+}
+
+[data-theme="dark"] {
+  --bg: var(--tiefsee);
+  --surface: #10305a;
+  --surface-inverse: var(--nebel);
+  --ink: var(--weiss);
+  --ink-muted: #a9bccb;
+  --ink-inverse: var(--tiefsee);
+  --accent: var(--gischt);
+  --accent-strong: #7fe3d9;
+  --on-accent: var(--tiefsee);
+  --line: #24476f;
+  --line-strong: #a9bccb;
+  --ok: var(--gischt);
+  --warn: #ffb59e;
+  --fail: #ff8a80;
+  --shadow-card: 0 1px 2px rgba(0,0,0,0.3), 0 8px 24px rgba(0,0,0,0.35);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: var(--tiefsee);
+    --surface: #10305a;
+    --surface-inverse: var(--nebel);
+    --ink: var(--weiss);
+    --ink-muted: #a9bccb;
+    --ink-inverse: var(--tiefsee);
+    --accent: var(--gischt);
+    --accent-strong: #7fe3d9;
+    --on-accent: var(--tiefsee);
+    --line: #24476f;
+    --line-strong: #a9bccb;
+    --ok: var(--gischt);
+    --warn: #ffb59e;
+    --fail: #ff8a80;
+    --shadow-card: 0 1px 2px rgba(0,0,0,0.3), 0 8px 24px rgba(0,0,0,0.35);
+  }
+}
+
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-24: 96px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
+  --radius-pill: 999px;
+  --font-sans: Manrope, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+
+.display { font-family: var(--font-sans); font-size: 64px; line-height: 68px; font-weight: 800; letter-spacing: -0.02em; }
+.h1 { font-family: var(--font-sans); font-size: 44px; line-height: 52px; font-weight: 700; letter-spacing: -0.015em; }
+.h2 { font-family: var(--font-sans); font-size: 30px; line-height: 38px; font-weight: 700; letter-spacing: -0.01em; }
+.h3 { font-family: var(--font-sans); font-size: 21px; line-height: 28px; font-weight: 700; }
+.lead { font-family: var(--font-sans); font-size: 19px; line-height: 30px; font-weight: 500; }
+.body { font-family: var(--font-sans); font-size: 16px; line-height: 26px; font-weight: 500; }
+.small { font-family: var(--font-sans); font-size: 14px; line-height: 22px; font-weight: 500; }
+.label { font-family: var(--font-sans); font-size: 12px; line-height: 16px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.cli { font-family: var(--font-mono); font-size: 15px; line-height: 24px; font-weight: 600; }
+.code { font-family: var(--font-mono); font-size: 14px; line-height: 22px; font-weight: 400; }

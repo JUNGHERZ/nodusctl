@@ -1,0 +1,29 @@
+# Never in the repository: keys, handover notes, archives, node internals
+_secrets/
+_to_delete/
+_uebergabe/
+*.zip
+/*-inventory.json
+/*-rules.md
+# Discarded brand alternative (local reference only)
+brand-lode/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# Build and tool output
+__pycache__/
+*.pyc
+.venv/
+venv/
+node_modules/
+dist/
+_site/
+*.tgz
+.ruff_cache/
+.pytest_cache/
+
+# OS files
+.DS_Store
