@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# nodectl-mcp auf einem nodectl-Knoten installieren (Variante B: Remote-Konnektor). Als root ausführen.
+# Install nodectl-mcp on a nodectl node (option B: remote connector). Run as root.
 #
 #   install-mcp.sh [--native | --docker] [--domain mcp.example.com] [--port 8765] [--scope read|operate|full]
-#                  [--name <verbund>] [--node <knotenname>] [--show-url] [--no-start] [--rebuild]
-#   install-mcp.sh --add-node <name> --host <host> [--port 22] [--user nodectl]   weiteren Knoten anbinden
-#   install-mcp.sh --rotate-token                                                 neues Zugangstoken (alte URL ungültig)
-#   install-mcp.sh --monitor on|off|rotate       Statusadresse für Monitoring-Dienste (eigenes Lese-Token, Einmal-Link)
+#                  [--name <fleet>] [--node <node-name>] [--show-url] [--no-start] [--rebuild]
+#   install-mcp.sh --add-node <name> --host <host> [--port 22] [--user nodectl]   connect another node
+#   install-mcp.sh --rotate-token                                                 new access token (the old URL stops working)
+#   install-mcp.sh --monitor on|off|rotate       status address for monitoring services (own read token, one-time link)
 #   install-mcp.sh --uninstall [--purge]
 #
-# --native  (Standard) systemd-Dienst als Benutzer nodectl-mcp, Python-venv unter /opt/nodectl-mcp,
-#           lauscht auf der docker0-Adresse; Traefik leitet über eine proxy-App weiter.
-# --docker  eigener Container als nodectl-App im Netz edge. Kein docker.sock im Container: der Durchgriff
-#           geschieht wie bei --native über einen Gateway-Schlüssel, der nur nodectl-Befehle darf.
-# Ausgabe: am Ende genau ein JSON-Objekt (wie nodectl).
+# --native  (default) systemd service as user nodectl-mcp, Python venv in /opt/nodectl-mcp,
+#           listens on the docker0 address; Traefik forwards through a proxy app.
+# --docker  its own container as a nodectl app in the network edge. No docker.sock in the container: as with
+#           --native it acts through a gateway key that may only run nodectl commands.
+# Output: exactly one JSON object at the end (like nodectl).
 set -euo pipefail
 
 VERSION="0.9.2"
@@ -37,7 +37,7 @@ while [[ $# -gt 0 ]]; do
     --rotate-token) ACTION=rotate ;;
     --monitor) ACTION=monitor; MONITOR="$2"; shift ;;
     --purge) PURGE=1 ;;
-    *) printf '{"ok": false, "command": "install-mcp", "error": {"code": "USAGE", "message": "Unbekannte Option %s"}}\n' "$1"; exit 2 ;;
+    *) printf '{"ok": false, "command": "install-mcp", "error": {"code": "USAGE", "message": "Unknown option %s"}}\n' "$1"; exit 2 ;;
   esac
   shift
 done
@@ -60,14 +60,14 @@ PY
 ndc() { runuser -u nodectl -- nodectl "$@"; }           # nodectl as its own user (cwd-independent)
 ok_json() { python3 -c 'import json,sys; d=json.loads(sys.stdin.read().strip().splitlines()[-1]); sys.exit(0 if d.get("ok") else 1)'; }
 
-[[ $EUID -eq 0 ]] || fail NOT_ROOT "Als root ausführen" "sudo bash install-mcp.sh …"
-command -v nodectl >/dev/null && id nodectl >/dev/null 2>&1 || fail NODECTL_MISSING "nodectl ist hier nicht eingerichtet" "erst: nctl node init <knoten>"
+[[ $EUID -eq 0 ]] || fail NOT_ROOT "Run as root" "sudo bash install-mcp.sh …"
+command -v nodectl >/dev/null && id nodectl >/dev/null 2>&1 || fail NODECTL_MISSING "nodectl is not set up here" "first: nctl node init <node>"
 [[ "$SCOPE" =~ ^(read|operate|full)$ ]] || fail USAGE "--scope read|operate|full"
-[[ "$PORT" =~ ^[0-9]{2,5}$ ]] || fail USAGE "--port erwartet eine Zahl"
-[[ -z "$DOMAIN" || "$DOMAIN" =~ ^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || fail USAGE "Ungültige Domain $DOMAIN"
-[[ -z "$VERBUND" || "$VERBUND" =~ ^[A-Za-z0-9\ ._-]{1,40}$ ]] || fail USAGE "--name: Buchstaben, Ziffern, Leerzeichen, . _ - (max. 40)"
+[[ "$PORT" =~ ^[0-9]{2,5}$ ]] || fail USAGE "--port expects a number"
+[[ -z "$DOMAIN" || "$DOMAIN" =~ ^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || fail USAGE "Invalid domain $DOMAIN"
+[[ -z "$VERBUND" || "$VERBUND" =~ ^[A-Za-z0-9\ ._-]{1,40}$ ]] || fail USAGE "--name: letters, digits, spaces, . _ - (max. 40)"
 
-# bei erneutem Aufruf (--rebuild, Update) den bisherigen Knotennamen behalten, sonst --node bzw. den Hostnamen
+# when run again (--rebuild, update) keep the previous node name, else --node or the hostname
 if [[ -z "$NODE_NAME" && -f "$ETC/config.json" ]]; then
   NODE_NAME="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("server_node",""))' "$ETC/config.json" 2>/dev/null || true)"
 fi
@@ -93,11 +93,11 @@ if [[ $ACTION == uninstall ]]; then
   docker image rm "nodectl/mcp:$VERSION" >>"$LOG" 2>&1 && removed+=("image nodectl/mcp:$VERSION") || true
   rm -rf "$OPT"; removed+=("$OPT")
   [[ $PURGE -eq 1 ]] && { rm -rf "$ETC"; userdel nodectl-mcp >>"$LOG" 2>&1 || true; removed+=("$ETC" "user nodectl-mcp"); }
-  emit "$(python3 -c 'import json,sys; print(json.dumps({"ok": True, "command": "install-mcp.uninstall", "data": {"removed": sys.argv[1:], "kept": [] if "'"$PURGE"'" == "1" else ["/etc/nodectl-mcp (Schlüssel, Token) – mit --purge löschen"]}}))' "${removed[@]}")"
+  emit "$(python3 -c 'import json,sys; print(json.dumps({"ok": True, "command": "install-mcp.uninstall", "data": {"removed": sys.argv[1:], "kept": [] if "'"$PURGE"'" == "1" else ["/etc/nodectl-mcp (keys, token) – delete with --purge"]}}))' "${removed[@]}")"
   exit 0
 fi
 
-[[ -f "$ETC/config.json" || $ACTION == install ]] || fail NOT_INSTALLED "nodectl-mcp ist hier nicht installiert"
+[[ -f "$ETC/config.json" || $ACTION == install ]] || fail NOT_INSTALLED "nodectl-mcp is not installed here"
 
 # --------------------------------------------------------------------------- rotate token
 if [[ $ACTION == rotate ]]; then
@@ -105,7 +105,7 @@ if [[ $ACTION == rotate ]]; then
   dom="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("http",{}).get("public_host",""))' "$ETC/config.json")"
   [[ -n "$dom" ]] && { umask 077; echo "https://$dom/$(cat "$ETC/token")/mcp" > "$ETC/connector-url"; }
   if [[ -f /etc/systemd/system/$SVC.service ]]; then systemctl restart "$SVC"; else ndc apply "$APP" --force-recreate >>"$LOG" 2>&1 || true; fi
-  emit '{"ok": true, "command": "install-mcp.rotate", "data": {"rotated": true, "connector_url": "in /etc/nodectl-mcp/connector-url (nur root lesbar)", "next": ["Konnektor in Claude mit der neuen URL neu verbinden"]}}'
+  emit '{"ok": true, "command": "install-mcp.rotate", "data": {"rotated": true, "connector_url": "in /etc/nodectl-mcp/connector-url (readable by root only)", "next": ["Reconnect the connector in Claude with the new URL"]}}'
   exit 0
 fi
 
@@ -115,7 +115,7 @@ if [[ $ACTION == monitor ]]; then
   f="$ETC/monitor-token"
   if [[ $MONITOR == off ]]; then
     rm -f "$f"
-    emit '{"ok": true, "command": "install-mcp.monitor", "data": {"monitor": "aus", "note": "Statusadresse antwortet jetzt mit 404"}}'
+    emit '{"ok": true, "command": "install-mcp.monitor", "data": {"monitor": "off", "note": "The status address now answers with 404"}}'
     exit 0
   fi
   if [[ $MONITOR == rotate || ! -f "$f" ]]; then
@@ -123,21 +123,21 @@ if [[ $ACTION == monitor ]]; then
   fi
   chown root:nodectl-mcp "$f"; chmod 640 "$f"
   dom="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("http",{}).get("public_host",""))' "$ETC/config.json")"
-  [[ -n "$dom" ]] || fail NOT_CONFIGURED "Der MCP-Server hat keine Domain" "install-mcp.sh --docker --domain … --rebuild"
+  [[ -n "$dom" ]] || fail NOT_CONFIGURED "The MCP server has no domain" "install-mcp.sh --docker --domain … --rebuild"
   # the URL contains the token: only via one-time link to the human, never in this output
   link="$(printf 'JSON:  https://%s/status/%s\nPrometheus:  https://%s/status/%s/metrics\n' "$dom" "$(cat "$f")" "$dom" "$(cat "$f")" \
-          | ndc link note --title "Monitoring-Adresse nodectl" --ttl 30 2>/dev/null \
+          | ndc link note --title "nodectl monitoring address" --ttl 30 2>/dev/null \
           | python3 -c 'import json,sys; d=json.loads(sys.stdin.read().strip().splitlines()[-1]); print(d["data"]["url"] if d.get("ok") else "")' || true)"
   fp="$(sha256sum "$f" | cut -c1-12)"
   python3 - "$dom" "$link" "$fp" "$MONITOR" <<'PY'
 import json, sys
 dom, link, fp, mode = sys.argv[1:5]
 print(json.dumps({"ok": True, "command": "install-mcp.monitor", "data": {
-    "monitor": "an", "rotated": mode == "rotate", "token_fingerprint": "sha256:" + fp,
+    "monitor": "on", "rotated": mode == "rotate", "token_fingerprint": "sha256:" + fp,
     "url_pattern": f"https://{dom}/status/<monitor-token>  (Prometheus: …/metrics)",
     "reveal_link": link or None,
-    "how": "HTTP 200 = alles gut, 503 = etwas braucht Aufmerksamkeit; Werte 30 s zwischengespeichert",
-    "note": "reveal_link nur dem Menschen geben – zeigt die Adresse einmal (30 Min. gültig)"}}, ensure_ascii=False))
+    "how": "HTTP 200 = all good, 503 = something needs attention; values cached for 30 s",
+    "note": "Give reveal_link only to the user – it shows the address once (valid for 30 min)"}}, ensure_ascii=False))
 PY
   exit 0
 fi
@@ -148,7 +148,7 @@ if [[ $ACTION == add-node ]]; then
   [[ -n "$srv" ]] && KEYNAME="mcp-$srv"
   [[ "$ADD_NODE" =~ ^[a-z0-9][a-z0-9-]{0,40}$ && -n "$ADD_HOST" ]] || fail USAGE "--add-node <name> --host <host> [--port 22]"
   ks="$(ssh-keyscan -p "$ADD_PORT" -t ed25519 "$ADD_HOST" 2>/dev/null | grep -v '^#' || true)"
-  [[ -n "$ks" ]] || fail SSH_FAILED "Kein SSH-Hostschlüssel von $ADD_HOST:$ADD_PORT" "Host/Port prüfen"
+  [[ -n "$ks" ]] || fail SSH_FAILED "No SSH host key from $ADD_HOST:$ADD_PORT" "Check host and port"
   grep -qxF "$ks" "$ETC/known_hosts" 2>/dev/null || echo "$ks" >> "$ETC/known_hosts"
   python3 - "$ETC/config.json" "$ADD_NODE" "$ADD_HOST" "$ADD_PORT" "$ADD_USER" "$ETC" <<'PY'
 import json, sys
@@ -166,18 +166,18 @@ node, pub, key, scope, ip = sys.argv[1:]
 frm = f" --from {ip}" if ip else ""
 print(json.dumps({"ok": True, "command": "install-mcp.add-node", "data": {
   "node": node, "public_key": pub,
-  "next": [f"Auf deinem Rechner: echo '{pub}' | nctl {node} gatewaykey add {key} --scope {scope}{frm}",
-           "Danach im Konnektor: nodes_list(check=true)"],
-  "note": "Bis der Schlüssel dort eingetragen ist, meldet der Knoten SSH_FAILED."}}))
+  "next": [f"On your computer: echo '{pub}' | nctl {node} gatewaykey add {key} --scope {scope}{frm}",
+           "Then in the connector: nodes_list(check=true)"],
+  "note": "Until the key is added there, the node reports SSH_FAILED."}}))
 PY
 )"
   exit 0
 fi
 
 # --------------------------------------------------------------------------- install
-docker network inspect edge >/dev/null 2>&1 || fail EDGE_MISSING "Docker-Netz edge fehlt" "nctl node init <knoten> --existing-host"
-[[ -f "$SRC/nodectl_mcp.py" ]] || fail FILES_MISSING "nodectl_mcp.py liegt nicht neben install-mcp.sh"
-if [[ $MODE == docker && -z "$DOMAIN" ]]; then fail USAGE "--docker braucht --domain (der Container ist nur über Traefik erreichbar)"; fi
+docker network inspect edge >/dev/null 2>&1 || fail EDGE_MISSING "Docker network edge is missing" "nctl node init <node> --existing-host"
+[[ -f "$SRC/nodectl_mcp.py" ]] || fail FILES_MISSING "nodectl_mcp.py is not next to install-mcp.sh"
+if [[ $MODE == docker && -z "$DOMAIN" ]]; then fail USAGE "--docker needs --domain (the container is reachable only through Traefik)"; fi
 
 id nodectl-mcp >/dev/null 2>&1 || useradd --system --home-dir /var/lib/nodectl-mcp --create-home --shell /usr/sbin/nologin nodectl-mcp
 MCP_UID="$(id -u nodectl-mcp)" MCP_GID="$(id -g nodectl-mcp)"
@@ -205,10 +205,10 @@ else
   FROM="$(docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}},{{end}}' edge | sed 's/,$//')"
 fi
 ndc gatewaykey add "$KEYNAME" --scope "$SCOPE" --from "$FROM" < "$ETC/keys/id_ed25519.pub" >>"$LOG" 2>&1 \
-  || fail GATEWAY_FAILED "Gateway-Schlüssel ließ sich nicht eintragen" "Details: $LOG"
+  || fail GATEWAY_FAILED "Could not add the gateway key" "Details: $LOG"
 
 ks="$(ssh-keyscan -p "$SSH_PORT" -t ed25519 127.0.0.1 2>/dev/null | grep -v '^#' | awk '{print $2, $3}' | head -1)"
-[[ -n "$ks" ]] || fail SSH_FAILED "sshd auf Port $SSH_PORT antwortet lokal nicht"
+[[ -n "$ks" ]] || fail SSH_FAILED "sshd on port $SSH_PORT does not answer locally"
 hk() { [[ "$SSH_PORT" == 22 ]] && echo "$1" || echo "[$1]:$SSH_PORT"; }
 touch "$ETC/known_hosts"
 for h in 127.0.0.1 host.docker.internal; do
@@ -228,7 +228,7 @@ c["server_node"] = name
 nodes = c.setdefault("nodes", {})
 nodes[name] = {**nodes.get(name, {}), "host": host, "port": int(sshport), "user": "nodectl",
                "identity": f"{etc}/keys/id_ed25519", "known_hosts": f"{etc}/known_hosts", "gateway": True,
-               "description": nodes.get(name, {}).get("description") or "dieser Server"}
+               "description": nodes.get(name, {}).get("description") or "this server"}
 c["http"] = {**c.get("http", {}), "bind": bind, "port": int(port), "token_file": f"{etc}/token",
              **({"public_host": domain} if domain else {})}
 json.dump(c, open(p, "w"), indent=2)
@@ -239,12 +239,12 @@ started=false
 if [[ $MODE == native ]]; then
   if [[ ! -x "$OPT/venv/bin/python" ]]; then
     python3 -m venv "$OPT/venv" >>"$LOG" 2>&1 || { apt-get update -qq >>"$LOG" 2>&1; DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y -qq --no-upgrade python3-venv >>"$LOG" 2>&1; python3 -m venv "$OPT/venv" >>"$LOG" 2>&1; } \
-      || fail VENV_FAILED "Python-venv ließ sich nicht anlegen" "apt-get install python3-venv"
+      || fail VENV_FAILED "Could not create the Python venv" "apt-get install python3-venv"
   fi
-  "$OPT/venv/bin/pip" install -q --upgrade "mcp>=1.10,<3" >>"$LOG" 2>&1 || fail PIP_FAILED "Paket mcp ließ sich nicht installieren" "Details: $LOG"
+  "$OPT/venv/bin/pip" install -q --upgrade "mcp>=1.10,<3" >>"$LOG" 2>&1 || fail PIP_FAILED "Could not install the package mcp" "Details: $LOG"
   cat > "/etc/systemd/system/$SVC.service" <<EOF
 [Unit]
-Description=nodectl MCP server (Remote-Konnektor)
+Description=nodectl MCP server (remote connector)
 After=network-online.target docker.service
 Wants=network-online.target
 
@@ -271,14 +271,14 @@ EOF
   if [[ $NO_START -eq 0 ]]; then
     systemctl daemon-reload && systemctl enable --now "$SVC" >>"$LOG" 2>&1 && systemctl restart "$SVC"
     for _ in $(seq 1 20); do curl -fsS "http://$BIND:$PORT/healthz" >/dev/null 2>&1 && { started=true; break; }; sleep 1; done
-    $started || fail START_FAILED "Dienst antwortet nicht auf $BIND:$PORT" "journalctl -u $SVC -n 50"
+    $started || fail START_FAILED "The service does not answer on $BIND:$PORT" "journalctl -u $SVC -n 50"
   fi
   UPSTREAM="http://host.docker.internal:$PORT"
 else
   if [[ $REBUILD -eq 1 ]] || ! docker image inspect "nodectl/mcp:$VERSION" >/dev/null 2>&1; then
-    docker build -q --build-arg UID="$MCP_UID" --build-arg GID="$MCP_GID" -t "nodectl/mcp:$VERSION" "$OPT" >>"$LOG" 2>&1 || fail BUILD_FAILED "Image ließ sich nicht bauen" "Details: $LOG"
+    docker build -q --build-arg UID="$MCP_UID" --build-arg GID="$MCP_GID" -t "nodectl/mcp:$VERSION" "$OPT" >>"$LOG" 2>&1 || fail BUILD_FAILED "Could not build the image" "Details: $LOG"
   fi
-  ndc app add "$APP" --stdin --force >>"$LOG" 2>&1 <<EOF || fail APP_FAILED "App $APP ließ sich nicht anlegen" "Details: $LOG"
+  ndc app add "$APP" --stdin --force >>"$LOG" 2>&1 <<EOF || fail APP_FAILED "Could not create the app $APP" "Details: $LOG"
 type = "image"
 image = "nodectl/mcp:$VERSION"
 user = "$MCP_UID:$MCP_GID"
@@ -297,13 +297,13 @@ mount = "$ETC"
 readonly = true
 backup = false
 EOF
-  if [[ $NO_START -eq 0 ]]; then ndc apply "$APP" >>"$LOG" 2>&1 && started=true || fail START_FAILED "App $APP startet nicht" "nodectl logs $APP"; fi
+  if [[ $NO_START -eq 0 ]]; then ndc apply "$APP" >>"$LOG" 2>&1 && started=true || fail START_FAILED "The app $APP does not start" "nodectl logs $APP"; fi
 fi
 
 if [[ -n "$DOMAIN" && $MODE == native ]]; then
   if ndc app show "$APP" 2>/dev/null | ok_json; then force=--force; else force=; fi
-  ndc app add "$APP" --type proxy --domain "$DOMAIN" --url "$UPSTREAM" $force >>"$LOG" 2>&1 || fail APP_FAILED "proxy-App $APP ließ sich nicht anlegen" "Details: $LOG"
-  [[ $NO_START -eq 1 ]] || ndc apply "$APP" >>"$LOG" 2>&1 || fail APP_FAILED "proxy-App $APP ließ sich nicht anwenden" "Details: $LOG"
+  ndc app add "$APP" --type proxy --domain "$DOMAIN" --url "$UPSTREAM" $force >>"$LOG" 2>&1 || fail APP_FAILED "Could not create the proxy app $APP" "Details: $LOG"
+  [[ $NO_START -eq 1 ]] || ndc apply "$APP" >>"$LOG" 2>&1 || fail APP_FAILED "Could not apply the proxy app $APP" "Details: $LOG"
 fi
 
 URL=""
@@ -314,16 +314,16 @@ python3 - "$MODE" "$SCOPE" "$KEYNAME" "$DOMAIN" "$BIND" "$PORT" "$started" "$SHO
 import json, sys
 mode, scope, key, domain, bind, port, started, show, url, etc, node, fp = sys.argv[1:]
 data = {"mode": mode, "version": "0.7.0", "node_name": node, "gateway_key": key, "scope": scope, "key_fingerprint": fp,
-        "listen": f"{bind}:{port}" if mode == "native" else f"Container nodectl-mcp, Port {port} im Netz edge",
+        "listen": f"{bind}:{port}" if mode == "native" else f"container nodectl-mcp, port {port} in the network edge",
         "started": started == "true", "domain": domain or None,
-        "connector_url": (url if show == "1" else ("in /etc/nodectl-mcp/connector-url (nur root lesbar)" if url else None)),
+        "connector_url": (url if show == "1" else ("in /etc/nodectl-mcp/connector-url (readable by root only)" if url else None)),
         "config": f"{etc}/config.json",
-        "next": ([] if domain else ["Ohne --domain nur lokal erreichbar; für claude.ai: erneut mit --domain mcp.<deine-domain>"]) +
-                (["DNS: A-Record der Domain auf diesen Server; Zertifikat holt Traefik beim ersten Aufruf"] if domain else []) +
-                (["In Claude: Einstellungen → Konnektoren → eigenen Konnektor hinzufügen → URL aus connector-url"] if url else []) +
-                ["Weitere Knoten: install-mcp.sh --add-node <name> --host <host> [--port N]"]}
-warnings = [{"code": "URL_IS_SECRET", "message": "Die Konnektor-URL enthält das Zugangstoken – nicht teilen; neues Token: install-mcp.sh --rotate-token"}] if url else []
+        "next": ([] if domain else ["Without --domain reachable only locally; for claude.ai run again with --domain mcp.<your-domain>"]) +
+                (["DNS: point the domain's A record to this server; Traefik gets the certificate on the first request"] if domain else []) +
+                (["In Claude: Settings → Connectors → Add custom connector → URL from connector-url"] if url else []) +
+                ["More nodes: install-mcp.sh --add-node <name> --host <host> [--port N]"]}
+warnings = [{"code": "URL_IS_SECRET", "message": "The connector URL contains the access token – do not share it; new token: install-mcp.sh --rotate-token"}] if url else []
 if scope == "full":
-    warnings.append({"code": "FULL_SCOPE", "message": "Gateway darf Geheimnisse im Klartext abrufen"})
+    warnings.append({"code": "FULL_SCOPE", "message": "The gateway may read secrets in plain text"})
 print(json.dumps({"ok": True, "command": "install-mcp", "data": data, "warnings": warnings}, ensure_ascii=False))
 PY

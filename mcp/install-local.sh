@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Variante A: nodectl-mcp lokal (Mac/Linux) für Claude Desktop oder Claude Code – nutzt deine nctl-Knotenliste
-# (~/.config/nodectl/nodes.json) und deinen SSH-Zugang. Kein Server, kein offener Port.
-#   bash mcp/install-local.sh            venv anlegen, mcp installieren, Konfig-Schnipsel ausgeben
+# Option A: nodectl-mcp locally (Mac/Linux) for Claude Desktop or Claude Code – uses your nctl node list
+# (~/.config/nodectl/nodes.json) and your SSH access. No server, no open port.
+#   bash mcp/install-local.sh            create the venv, install mcp, print the config snippets
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VENV="${NODECTL_MCP_VENV:-$HOME/.nodectl-mcp}"

@@ -1,6 +1,6 @@
-# nodectl-mcp als Container (install-mcp.sh --docker). Kein docker.sock: der Server erreicht die Knoten –
-# auch den eigenen Host – nur per SSH mit Gateway-Schlüsseln, die ausschließlich nodectl-Befehle dürfen.
-# UID/GID = Benutzer nodectl-mcp des Hosts, damit Schlüssel und Konfiguration lesbar sind (ssh braucht einen passwd-Eintrag).
+# nodectl-mcp as a container (install-mcp.sh --docker). No docker.sock: the server reaches the nodes – its own
+# host included – only over SSH with gateway keys that may run nothing but nodectl commands.
+# UID/GID = the host's user nodectl-mcp, so keys and configuration are readable (ssh needs a passwd entry).
 FROM python:3.12-alpine
 ARG UID=10001
 ARG GID=10001
