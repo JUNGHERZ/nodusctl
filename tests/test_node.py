@@ -6,6 +6,7 @@ import json
 import shutil
 import subprocess
 import unittest
+from unittest import mock
 
 from _helpers import NODE_ROOT, nodectl
 
@@ -157,6 +158,40 @@ class Env(unittest.TestCase):
     def test_move_state_of_old_nodes_is_recognised(self):
         self.assertIn(nc.MOVE_PENDING, nc.MOVE_PENDING_ALL)
         self.assertEqual(len(nc.MOVE_PENDING_ALL), 2)
+
+
+class GeneratedEnvOnFirstApply(unittest.TestCase):
+    """[env] generate on the first apply: the new values reach the container, not only the second time."""
+
+    app = "genenv"
+
+    def setUp(self):
+        nc.app_file(self.app).parent.mkdir(parents=True, exist_ok=True)
+        nc.app_file(self.app).write_text('name = "genenv"\ntype = "image"\nimage = "example/store:1"\n'
+                                         '[env]\ngenerate = { TOKEN = "hex:32" }\n', encoding="utf-8")
+        nc.env_path(self.app).unlink(missing_ok=True)
+
+    def tearDown(self):
+        nc.app_file(self.app).unlink(missing_ok=True)
+        nc.env_path(self.app).unlink(missing_ok=True)
+        (NODE_ROOT / "state" / f"{self.app}.json").unlink(missing_ok=True)
+        shutil.rmtree(nc.run_dir(self.app), ignore_errors=True)
+
+    def test_the_compose_model_takes_the_generated_env(self):
+        class Up(Exception):
+            pass
+
+        def docker(args, **kw):
+            if "up" in args:
+                raise Up()  # stop where the container would start
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        with mock.patch.object(nc, "docker", docker), mock.patch.object(nc, "ensure_edge_network", lambda: None), \
+                self.assertRaises(Up):
+            nc._apply(self.app, nc.load_app(self.app))
+        self.assertIn("TOKEN", nc.read_env(self.app))
+        model = json.loads((nc.run_dir(self.app) / "compose.json").read_text(encoding="utf-8"))
+        self.assertEqual([s.get("env_file") for s in model["services"].values()], [[str(nc.env_path(self.app))]])
 
 
 class Parsers(unittest.TestCase):
