@@ -1,7 +1,7 @@
 /* nodusctl.dev: the light/dark switch, the phone menu, the copy buttons and the docs search. Every page works
-   without this file: the theme then follows the system, the menu is a plain details element, code has no copy
-   button and the search box stays hidden. The theme itself is set by a line in each page's head, before the first
-   paint; the choice is kept in localStorage ("nodus-theme") and nowhere else. */
+   without this file: the theme then follows the system, the menu is a plain details element, code and the
+   agent prompt have no copy button and the search box stays hidden. The theme itself is set by a line in each
+   page's head, before the first paint; the choice is kept in localStorage ("nodus-theme") and nowhere else. */
 (function () {
   "use strict";
 
@@ -63,25 +63,39 @@
     label();
   });
 
-  /* ---------- Copy buttons on code ---------- */
+  /* ---------- Copy buttons: on code, and on a text to paste elsewhere, such as the prompt for an agent ---------- */
 
   if (navigator.clipboard) {
+    var copied = root.getAttribute("data-copied") || "Copied";
+    var copyOn = function (button, node, text) {
+      var holder = button.querySelector("[data-label]") || button;  /* a button with an icon keeps it */
+      var label = holder.textContent;
+      button.addEventListener("click", function () {
+        navigator.clipboard.writeText(text()).then(function () {
+          holder.textContent = copied;
+          button.classList.add("is-done");
+          window.setTimeout(function () { holder.textContent = label; button.classList.remove("is-done"); }, 2000);
+        }, function () { /* no permission, as in some embedded browsers: select the text to copy by hand */
+          var selection = window.getSelection();
+          if (selection) selection.selectAllChildren(node);
+        });
+      });
+    };
     document.querySelectorAll("pre.codeblock").forEach(function (pre) {
       var code = pre.querySelector("code");
       if (!code) return;
       var button = document.createElement("button");
-      var copy = root.getAttribute("data-copy") || "Copy";
       button.type = "button";
       button.className = "copy";
-      button.textContent = copy;
-      button.addEventListener("click", function () {
-        navigator.clipboard.writeText(code.textContent.replace(/\n$/, "")).then(function () {
-          button.textContent = root.getAttribute("data-copied") || "Copied";
-          button.classList.add("is-done");
-          window.setTimeout(function () { button.textContent = copy; button.classList.remove("is-done"); }, 2000);
-        }, function () { /* no permission: nothing to do */ });
-      });
+      button.textContent = root.getAttribute("data-copy") || "Copy";
+      copyOn(button, code, function () { return code.textContent.replace(/\n$/, ""); });
       pre.appendChild(button);
+    });
+    document.querySelectorAll("[data-copy-target]").forEach(function (button) {
+      var target = document.getElementById(button.getAttribute("data-copy-target"));
+      if (!target) return;
+      copyOn(button, target, function () { return target.textContent.replace(/\s+/g, " ").trim(); });
+      button.hidden = false;
     });
   }
 

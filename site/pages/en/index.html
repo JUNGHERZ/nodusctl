@@ -62,7 +62,40 @@
   </div>
 </section>
 
-<section id="vibe" class="sec sec--tint" aria-labelledby="vibe-title">
+<section id="agent" class="sec sec--tint" aria-labelledby="agent-title">
+  <div class="wrap">
+    <p class="kicker">With your agent</p>
+    <h2 id="agent-title" class="sec-title">Set up by your agent – no docs to read.</h2>
+    <p class="sec-lead">The package brings the skill <code>nodus</code>: instructions that teach agents like Claude Code and Codex the commands, the error codes and the order of the steps.</p>
+    <div class="split split--center">
+      <div>
+        <div class="prose">
+          <p>In practice: instead of reading up on SSH, Traefik and DNS, you say what you want. Your agent first checks what is there, asks only for what it can’t know – the server’s address, a name for it, an e-mail address for Let’s Encrypt – and knows the order: set up the node, describe the app, values through one-time links, deploy.</p>
+          <p>It also knows where care is needed: that it never asks for a password or key in the chat but sends you a one-time link, that removing, restoring or moving an app needs a preview and your yes, and that <code>CONFIRM_REQUIRED</code> means asking you, not trying again.</p>
+        </div>
+        <p class="note">You can paste the prompt as it is into Claude Code or Codex. It needs a terminal on your computer and root access to the server by SSH key. Without an agent, <code>nodusctl node add</code> and <code>nodusctl node init</code> do the same.</p>
+      </div>
+      <div class="nds-term">
+        <div class="nds-term__bar"><span class="nds-term__knot"></span>Claude Code<button type="button" class="term-copy" data-copy-target="agent-prompt" aria-live="polite" hidden><svg class="i-copy" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg><svg class="i-check" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span data-label>Copy prompt</span></button></div>
+        <pre class="nds-term__body"><span class="nds-term__muted">you</span><span class="term-prompt" id="agent-prompt">Set up a server for my apps with Nodus (nodusctl.dev). If nodusctl is missing, install it with npm install -g <span class="nobr">@jungherz-de/nodusctl</span> and its skill with nodusctl skill install, then read the SKILL.md it installs and follow it. Ask me for anything you can't find out yourself.</span><span class="nds-term__muted">Claude Code</span>
+nodusctl is missing, I’ll install it.
+<span class="nds-term__prompt">$</span> npm install -g @jungherz-de/nodusctl
+<span class="nds-term__prompt">$</span> nodusctl skill install
+I’ve read the skill. Any nodes yet?
+<span class="nds-term__prompt">$</span> nodusctl node ls
+<span class="nds-term__muted">→ no nodes yet</span>
+
+For the server I need three things:
+  1. its address, e.g. 203.0.113.10
+  2. a name for it, e.g. web-1
+  3. an e-mail for Let’s Encrypt
+And can your SSH key log in as root?</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="vibe" class="sec" aria-labelledby="vibe-title">
   <div class="wrap split">
     <div>
       <p class="kicker">From vibe-coded to live</p>
@@ -100,7 +133,7 @@
   </div>
 </section>
 
-<section id="how" class="sec" aria-labelledby="how-title">
+<section id="how" class="sec sec--tint" aria-labelledby="how-title">
   <div class="wrap">
     <p class="kicker">How it works</p>
     <h2 id="how-title" class="sec-title">Three ways in. One contract.</h2>
@@ -116,7 +149,7 @@
   </div>
 </section>
 
-<section id="security" class="sec sec--tint" aria-labelledby="security-title">
+<section id="security" class="sec" aria-labelledby="security-title">
   <div class="wrap">
     <p class="kicker">Security</p>
     <h2 id="security-title" class="sec-title">Guardrails that aren’t optional.</h2>
@@ -131,7 +164,7 @@
   </div>
 </section>
 
-<section id="compare" class="sec" aria-labelledby="compare-title">
+<section id="compare" class="sec sec--tint" aria-labelledby="compare-title">
   <div class="wrap">
     <p class="kicker">Compare</p>
     <h2 id="compare-title" class="sec-title">An alternative to Easypanel and Coolify.</h2>
