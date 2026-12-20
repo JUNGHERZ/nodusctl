@@ -4,7 +4,7 @@ All notable changes to Nodus are documented in this file. The format follows [Ke
 
 ## [Unreleased]
 
-## [1.0.0] – unreleased
+## [1.0.0] – 2026-12-20
 
 The first public release. Nodus runs Docker apps on Ubuntu servers for AI agents and the people they work for: one program on each node, a client on your computer, an MCP server and a skill. There is no panel: your agent is the interface, and secrets never pass through it.
 
