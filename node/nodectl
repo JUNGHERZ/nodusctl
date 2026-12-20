@@ -4866,10 +4866,10 @@ def resolve_snapshot(app: str, b: dict, snap: str, host: str | None, until: str 
     if snap != "latest":  # snapshot of another host (backup export): must belong to this app and host
         hit = next((s for s in snaps if s["id"].startswith(snap) or s["short_id"] == snap), None)
         if not hit:
-            raise Fail("NOT_FOUND", f"Snapshot {snap} does not belong to {app}" + (f" (Host {host})" if host else ""))
+            raise Fail("NOT_FOUND", f"Snapshot {snap} does not belong to {app}" + (f" (host {host})" if host else ""))
         return hit["short_id"]
     if not snaps:
-        raise Fail("NOT_FOUND", f"No backup found for {app}" + (f" (Host {host})" if host else ""))
+        raise Fail("NOT_FOUND", f"No backup found for {app}" + (f" (host {host})" if host else ""))
     return snaps[0]["short_id"]
 
 

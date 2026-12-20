@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import shutil
+import subprocess
 import unittest
 
 from _helpers import NODE_ROOT, nodectl
@@ -221,6 +223,71 @@ class DnsZones(unittest.TestCase):
         self.assertEqual(nc.dns_locate(["www.example.com"])["www.example.com"][:2], ("example.com", "ovh"))
         nc.ns_of = lambda zone: ["ns1.example.net"]
         self.assertEqual(nc.dns_locate(["www.example.com"])["www.example.com"][0], "ambiguous")
+
+
+class Snapshots(unittest.TestCase):
+    """resolve_snapshot: newest first, --until is inclusive, a foreign snapshot must belong to the app (and host)."""
+
+    SNAPS = [  # as `restic snapshots --json` prints them: local time with nanoseconds and offset, or Z
+        {"id": "aaaa1111" + "0" * 56, "short_id": "aaaa1111", "time": "2026-12-01T03:00:01.123456789+01:00"},
+        {"id": "bbbb2222" + "0" * 56, "short_id": "bbbb2222", "time": "2026-12-03T03:00:00Z"},
+        {"id": "cccc3333" + "0" * 56, "short_id": "cccc3333", "time": "2026-12-02T02:30:00.5-02:00"},
+    ]
+    B = {"type": "s3"}
+
+    def setUp(self):
+        self.saved, self.calls, self.result = nc.restic, [], (0, json.dumps(self.SNAPS), "")
+
+        def fake(b, args, mounts=(), timeout=7200, name=None):
+            self.calls.append(args)
+            rc, out, err = self.result
+            return subprocess.CompletedProcess(["restic", *args], rc, out, err)
+        nc.restic = fake
+
+    def tearDown(self):
+        nc.restic = self.saved
+
+    def test_latest_is_the_newest(self):
+        self.assertEqual(nc.resolve_snapshot("web", self.B, "latest", None), "bbbb2222")
+        self.assertIn("app:web", self.calls[0])
+        self.assertNotIn("--host", self.calls[0])
+
+    def test_until_is_inclusive_and_respects_offsets(self):
+        # cccc3333 is 2026-12-02 04:30 UTC, aaaa1111 is 2026-12-01 02:00:01 UTC
+        self.assertEqual(nc.resolve_snapshot("web", self.B, "latest", None, until="2026-12-02T12:00:00Z"), "cccc3333")
+        self.assertEqual(nc.resolve_snapshot("web", self.B, "latest", None, until="2026-12-01T02:00:01+00:00"), "aaaa1111")
+        with self.assertRaises(nc.Fail) as cm:
+            nc.resolve_snapshot("web", self.B, "latest", None, until="2026-12-01T02:00:00Z")
+        self.assertEqual(cm.exception.code, "NOT_FOUND")
+
+    def test_host_goes_to_restic(self):
+        nc.resolve_snapshot("web", self.B, "latest", "node-2")
+        self.assertEqual(self.calls[0][-2:], ["--host", "node-2"])
+
+    def test_explicit_id(self):
+        self.assertEqual(nc.resolve_snapshot("web", self.B, "abc123", None), "abc123")  # taken as given
+        self.assertEqual(self.calls, [])
+        self.assertEqual(nc.resolve_snapshot("web", self.B, "cccc", "node-1"), "cccc3333")  # prefix of the full id
+        self.assertEqual(nc.resolve_snapshot("web", self.B, "aaaa1111", "node-1"), "aaaa1111")
+        with self.assertRaises(nc.Fail) as cm:
+            nc.resolve_snapshot("web", self.B, "dddd", "node-1")
+        self.assertEqual(cm.exception.code, "NOT_FOUND")
+
+    def test_rsync_and_errors(self):
+        self.assertEqual(nc.resolve_snapshot("web", {"type": "rsync"}, "latest", None), "rsync")
+        self.result = (0, "[]", "")
+        with self.assertRaises(nc.Fail) as cm:
+            nc.resolve_snapshot("web", self.B, "latest", None)
+        self.assertEqual(cm.exception.code, "NOT_FOUND")
+        self.result = (1, "", "Fatal: repository does not exist")
+        with self.assertRaises(nc.Fail) as cm:
+            nc.resolve_snapshot("web", self.B, "latest", None)
+        self.assertEqual(cm.exception.code, "BACKUP_UNREACHABLE")
+
+    def test_unreadable_time_sorts_last(self):
+        snaps = [*self.SNAPS, {"id": "eeee", "short_id": "eeee", "time": "yesterday"}]
+        self.result = (0, json.dumps(snaps), "")
+        self.assertEqual(nc.app_snapshots("web", self.B, None)[-1]["short_id"], "eeee")
 
 
 if __name__ == "__main__":

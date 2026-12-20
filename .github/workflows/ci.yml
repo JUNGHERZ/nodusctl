@@ -11,7 +11,7 @@ permissions:
 jobs:
   lint:
     name: Lint (ruff, shellcheck)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -32,7 +32,7 @@ jobs:
 
   test:
     name: Tests (Python ${{ matrix.python }}, ${{ matrix.mcp }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -54,9 +54,25 @@ jobs:
       - name: Unit tests
         run: python -m unittest discover -s tests -v
 
+  client:
+    # nodusctl runs on the computer of the user, including the Python 3.9 that ships with macOS
+    name: Client on Python 3.9
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.9"
+      - name: Compile and start
+        run: |
+          python -m py_compile nodusctl
+          python nodusctl version
+      - name: Client tests
+        run: python -m unittest discover -s tests -p "test_nodusctl.py" -v
+
   smoke:
     name: Smoke tests (Docker)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       - name: Node CLI on Ubuntu 22.04 and 24.04
