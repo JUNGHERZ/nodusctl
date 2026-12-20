@@ -30,6 +30,9 @@ APP_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
 
 EXIT_OK, EXIT_ERR, EXIT_USAGE, EXIT_CONFIRM = 0, 1, 2, 3
+# state "stopped" of an app that `app move` is preparing on its target node; nodectl < 1.0 wrote the German value
+MOVE_PENDING = "move in progress"
+MOVE_PENDING_ALL = (MOVE_PENDING, "Umzug läuft")
 
 
 # --------------------------------------------------------------------------- output
@@ -214,17 +217,23 @@ def gated_hash(g: dict) -> str | None:
     return hashlib.sha256(json.dumps(g, sort_keys=True).encode()).hexdigest()[:16] if g else None
 
 
-def describe_gated(g: dict) -> list[str]:
+def gated_requests(g: dict) -> list[tuple[str, bool]]:
+    """What a repo's app file asks for that needs approval: (description, opens a public port)."""
     out = []
     for p in g.get("port", []):
-        where = "nur lokal" if p.get("host_ip", "0.0.0.0") not in ("0.0.0.0", "::") else "öffentlich"
-        out.append(f"Port {p.get('published')}→{p.get('target')}/{p.get('protocol', 'tcp')} ({where})")
+        public = p.get("host_ip", "0.0.0.0") in ("0.0.0.0", "::")
+        where = "öffentlich" if public else "nur lokal"
+        out.append((f"Port {p.get('published')}→{p.get('target')}/{p.get('protocol', 'tcp')} ({where})", public))
     for v in g.get("bind_volumes", []):
-        out.append(f"Host-Ordner {v.get('source')} → {v.get('mount')}")
+        out.append((f"Host-Ordner {v.get('source')} → {v.get('mount')}", False))
     for k in REPO_GATED[1:]:
         if k in g:
-            out.append(f"{k} = {json.dumps(g[k], ensure_ascii=False)}")
+            out.append((f"{k} = {json.dumps(g[k], ensure_ascii=False)}", False))
     return out
+
+
+def describe_gated(g: dict) -> list[str]:
+    return [text for text, _ in gated_requests(g)]
 
 
 def effective_cfg(app: str, node: dict, repo_text: str | None = None, strict: bool = False) -> dict:
@@ -2055,7 +2064,7 @@ def cmd_app_approve(args, opts):
             "already_approved": gated_hash(g) == st.get("repo_approved")}
     if opts.get("confirm") != app:
         return emit("app.approve", {**data, "preview": True, "confirm": f"app approve {app} --confirm {app}"},
-                    [{"code": "PORT_PUBLIC", "message": x} for x in data["requests"] if "öffentlich" in x])
+                    [{"code": "PORT_PUBLIC", "message": x} for x, public in gated_requests(g) if public])
     save_state(app, repo_approved=gated_hash(g), repo_pending=None)
     audit("app.approve", app=app, ref=ref, approved=data["requests"])
     job = None
@@ -4691,8 +4700,8 @@ def cmd_backup_run(args, opts):
         keep = []
         for a in apps:
             stp = load_state(a).get("stopped")
-            if stp in ("move", "Umzug läuft"):
-                skipped.append({"app": a, "reason": "umgezogen (gestoppte Kopie)" if stp == "move" else "Umzug läuft"})
+            if stp == "move" or stp in MOVE_PENDING_ALL:
+                skipped.append({"app": a, "reason": "umgezogen (gestoppte Kopie)" if stp == "move" else MOVE_PENDING})
                 if stp == "move":
                     mark_departed(a)
             else:
@@ -5017,7 +5026,7 @@ def restore_from_dir(app: str, b: dict | None, base: Path, only: set | None = No
             restored["certs_present"] = sorted(c["domain"]["main"] for c in cdata.get("certificates", [])
                                                if c["domain"]["main"] not in restored["certs"])  # already here
         if not start:  # app move, round 1: everything in place and the image ready – the source still runs
-            save_state(app, stopped="Umzug läuft")
+            save_state(app, stopped=MOVE_PENDING)
             return {"app": app, **restored, "prepared": prepare_image(app, cfg), "running": None}
         if cfg["type"] == "dockerfile" and not (desired_image(app, cfg, load_state(app)) and
                                                 image_exists(desired_image(app, cfg, load_state(app)))):
@@ -6977,7 +6986,7 @@ def cmd_app_sync_abort(args, opts):
     vols = [v.get("docker") for v in presync_marker(app).get("volumes", [])]  # read before app remove drops the marker
     if app_file(app).exists():
         st = load_state(app)
-        if st.get("stopped") != "Umzug läuft":
+        if st.get("stopped") not in MOVE_PENDING_ALL:
             raise Fail("CONFLICT", f"{app} ist hier in Betrieb (kein abgebrochener Umzug) – nichts entfernt")
         cfg = load_app(app)
         vols += [docker_volume_name(app, v) for v in volumes_of(cfg) if v.get("type") != "bind"]
@@ -7027,7 +7036,7 @@ def cmd_app_sync_start(args, opts):
     unchanged since the target was prepared) → start the prepared app right away."""
     app = _arg(args, 0, "app")
     cfg = load_app(app)
-    if load_state(app).get("stopped") != "Umzug läuft":
+    if load_state(app).get("stopped") not in MOVE_PENDING_ALL:
         raise Fail("CONFLICT", f"{app} ist hier nicht für einen Umzug vorbereitet")
     if opts.get("config-fp") and opts["config-fp"] != config_fingerprint(app):
         raise Fail("CONFLICT", "Konfiguration weicht von der Quelle ab – vollständiger Abgleich nötig")

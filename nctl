@@ -45,6 +45,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 CONF = Path(os.environ.get("NCTL_CONFIG", Path.home() / ".config" / "nodectl" / "nodes.json"))
+# `dns switch` step texts that mean a record was switched or removed (nodectl < 1.0 wrote German texts)
+DNS_CHANGED_MARKS = ("→", "deleted", "gelöscht")
 
 
 def out(obj: dict, code: int = 0) -> int:
@@ -708,7 +710,8 @@ def app_move(argv: list[str]) -> int:
     _, dip = forward(dst, ["ips"], subprocess.DEVNULL)
     dst_addr = ", ".join((dip.get("data") or {}).get("ipv4", []) + (dip.get("data") or {}).get("ipv6", [])) or dst["host"]
     managed = {r["domain"] for r in (dns or {}).get("results") or []
-               if any("→" in st or "gelöscht" in st or st.startswith("CNAME") for st in r.get("steps") or [])}
+               if any(m in st for m in DNS_CHANGED_MARKS for st in r.get("steps") or [])
+               or any(st.startswith("CNAME") for st in r.get("steps") or [])}
     doms_manual = [d for d in doms if d.lower() not in managed]
     backup = backup_follow(app, src, dst, opts["from"], opts["to"])
     return out({"ok": True, "command": "app.move", "data": {
