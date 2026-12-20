@@ -34,7 +34,7 @@ import time
 from pathlib import Path
 from typing import Any, Literal, Optional
 
-VERSION = "0.9.2"
+VERSION = "1.0.0"
 HERE = Path(__file__).resolve().parent
 
 try:  # mcp >= 2

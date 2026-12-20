@@ -31,6 +31,7 @@ commands to nodectl on the nodes via SSH (`nctl` is an alias).
                                                                              (creates missing A/AAAA at the DNS provider)
   nodusctl <name> <nodectl-command ...>      e.g.  nodusctl web-1 status
   nodusctl all <nodectl-command ...>         runs on every node, returns one combined JSON
+  nodusctl version
 
 stdin is passed through unchanged (needed for `env set`). Output is always JSON.
 """
@@ -44,6 +45,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+VERSION = "1.0.0"
 HERE = Path(__file__).resolve().parent
 CONF = Path(os.environ.get("NCTL_CONFIG", Path.home() / ".config" / "nodectl" / "nodes.json"))
 # `dns switch` step texts that mean a record was switched or removed (nodectl < 1.0 wrote German texts)
@@ -970,7 +972,9 @@ def forward(node: dict, args: list[str], stdin) -> tuple[int, dict]:
 
 def main(argv: list[str]) -> int:
     if not argv or argv[0] in ("-h", "--help", "help"):
-        return out({"ok": True, "command": "help", "data": {"usage": __doc__.strip().splitlines()}})
+        return out({"ok": True, "command": "help", "data": {"version": VERSION, "usage": __doc__.strip().splitlines()}})
+    if argv[0] in ("version", "--version"):
+        return out({"ok": True, "command": "version", "data": {"version": VERSION}})
     if argv[0] == "node":
         return node_cmd(argv[1:])
     if argv[0] == "github-key":

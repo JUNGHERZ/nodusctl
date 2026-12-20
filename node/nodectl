@@ -24,7 +24,7 @@ except ImportError:  # Python 3.10 (Ubuntu 22.04): apt install python3-tomli
     import tomli as tomllib
 from pathlib import Path
 
-VERSION = "0.12.2"
+VERSION = "1.0.0"
 ROOT = Path(os.environ.get("NODECTL_ROOT", "/opt/nodectl"))
 APP_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}\Z")
 KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}\Z")

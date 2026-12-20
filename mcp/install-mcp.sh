@@ -15,7 +15,7 @@
 # Output: exactly one JSON object at the end (like nodectl).
 set -euo pipefail
 
-VERSION="0.9.2"
+VERSION="1.0.0"
 MODE=native DOMAIN="" PORT=8765 SCOPE=operate SHOW_URL=0 NO_START=0 PURGE=0 REBUILD=0 VERBUND="" NODE_NAME=""
 ADD_NODE="" ADD_HOST="" ADD_PORT=22 ADD_USER=nodectl ACTION=install
 while [[ $# -gt 0 ]]; do
@@ -310,10 +310,10 @@ URL=""
 [[ -n "$DOMAIN" ]] && URL="https://$DOMAIN/$(cat "$ETC/token")/mcp"
 [[ -n "$URL" ]] && { umask 077; echo "$URL" > "$ETC/connector-url"; chown root:root "$ETC/connector-url"; chmod 600 "$ETC/connector-url"; }
 
-python3 - "$MODE" "$SCOPE" "$KEYNAME" "$DOMAIN" "$BIND" "$PORT" "$started" "$SHOW_URL" "$URL" "$ETC" "$HOSTNAME_S" "$(ssh-keygen -lf "$ETC/keys/id_ed25519.pub" | awk '{print $2}')" <<'PY'
+python3 - "$MODE" "$SCOPE" "$KEYNAME" "$DOMAIN" "$BIND" "$PORT" "$started" "$SHOW_URL" "$URL" "$ETC" "$HOSTNAME_S" "$(ssh-keygen -lf "$ETC/keys/id_ed25519.pub" | awk '{print $2}')" "$VERSION" <<'PY'
 import json, sys
-mode, scope, key, domain, bind, port, started, show, url, etc, node, fp = sys.argv[1:]
-data = {"mode": mode, "version": "0.7.0", "node_name": node, "gateway_key": key, "scope": scope, "key_fingerprint": fp,
+mode, scope, key, domain, bind, port, started, show, url, etc, node, fp, version = sys.argv[1:]
+data = {"mode": mode, "version": version, "node_name": node, "gateway_key": key, "scope": scope, "key_fingerprint": fp,
         "listen": f"{bind}:{port}" if mode == "native" else f"container nodectl-mcp, port {port} in the network edge",
         "started": started == "true", "domain": domain or None,
         "connector_url": (url if show == "1" else ("in /etc/nodectl-mcp/connector-url (readable by root only)" if url else None)),
