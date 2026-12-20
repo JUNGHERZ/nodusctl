@@ -1,4 +1,4 @@
-/* Nodus — generated from tokens.json (brand/source/README). Dark: <html data-theme="dark">, automatic via prefers-color-scheme below. */
+/* Nodus — the values of tokens.json as CSS variables: change both together. Dark: <html data-theme="dark">, automatic via prefers-color-scheme below. */
 
 @font-face { font-family: "Manrope"; src: url("./fonts/manrope-latin-500.woff2") format("woff2"); font-weight: 500; font-display: swap; }
 @font-face { font-family: "Manrope"; src: url("./fonts/manrope-latin-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
