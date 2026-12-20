@@ -1,0 +1,194 @@
+# End-to-end checklist
+
+A manual test of a release on real machines, before it is published: nodes, apps, hooks and the Action, backups,
+moving an app, the MCP server and an agent. The unit tests and `tests/smoke/*.sh` cannot cover these, because they
+need Docker, Traefik and SSH between real machines.
+
+The last run is at the end: what passed, what is open, and what it found.
+
+## Setup
+
+Three throwaway Ubuntu 24.04 machines with systemd: A and B for the tests, C fresh for the copy prompt. On a Mac,
+OrbStack works (`orb create ubuntu:noble <name>`). On each: `openssh-server`, and the public half of a **test key**
+in `/root/.ssh/authorized_keys`, never your own key.
+
+Keep the client away from real nodes. Everything goes into one test folder:
+
+- `ssh` and `scp` wrappers first on `PATH`: `exec /usr/bin/ssh -F <folder>/ssh_config "$@"`.
+- `ssh_config` with `IdentityFile <folder>/id_ed25519`, `IdentitiesOnly yes` and `UserKnownHostsFile
+  <folder>/known_hosts`.
+- `NCTL_CONFIG=<folder>/nodes.json` and `NODECTL_MCP_VENV=<folder>/mcp-venv`.
+- The client from the packed npm package, not from the checkout:
+  `python3 scripts/pack-npm.py --out <folder>/pkg`, `npm pack <folder>/pkg`,
+  `npm install -g --prefix <folder>/npm <tgz>`, then `<folder>/npm/bin` on `PATH`.
+
+Test domains under `.test` in `/etc/hosts` of A and B, for example `<ip-a> a.m7.test whoami.m7.test gh.m7.test
+notes.m7.test` and `<ip-b> b.m7.test s3.m7.test`. On the Mac, `curl --resolve <domain>:443:<ip>`.
+
+Let's Encrypt cannot reach the machines, so use a test CA:
+
+- a certificate for `*.m7.test` as Traefik's default certificate: certificate, key and a file with
+  `tls.stores.default.defaultCertificate` in `/opt/nodectl/traefik/dynamic/`;
+- the CA in the trust store of the machines (`update-ca-certificates`) and in the helper image `nodectl/helper:1`
+  (rebuild it with the CA under the same tag);
+- the CA in the CA bundle of the Traefik container, for the forwarding after a move. Traefik is created anew by
+  some changes, for example setting the link domain; add the CA again before testing the forwarding.
+
+### OrbStack
+
+- `*.orb.local` goes through OrbStack's HTTPS proxy with a CA of its own, even between the machines. Use the `.test`
+  names for HTTPS; SSH over `*.orb.local` works.
+- `nodectl ips` reports the address the Mac sees for the machine. `app move` points DNS and the forwarding there, and
+  from the other machine that address cannot be reached (502). For the test, run
+  `nodusctl <a> app handoff <app> --to-ip <ip of B among the machines> --minutes 30`.
+- The claude CLI needs its own login (`claude auth login`). Strip the variables of a surrounding Claude session
+  (`CLAUDE*`, `ANTHROPIC*`) from the environment of a nested `claude -p`.
+
+## Checks
+
+### Client and nodes
+
+- [ ] `nodusctl version` from the installed package
+- [ ] `node add <a> --host <host-a> --email <mail>`, same for B
+- [ ] `node init <a> --async`, then `next` until done: all steps, Docker, ufw with 22/80/443, no warnings
+- [ ] `status` ok, `doctor` healthy (one warning without a link domain)
+
+### Apps, deploy, rollback
+
+- [ ] Image app (`traefik/whoami`): `app add`, `plan` shows create, `deploy`, HTTPS through Traefik
+- [ ] Rollback: change the image to one that does not stay up (`alpine:3.20`) → `ROLLED_BACK`, `data` names both
+  versions, the old version answers again, exit 1; `status.last_error` explains it; `plan` shows no changes
+- [ ] Dockerfile app from GitHub (`https://github.com/traefik/whoami`, branch `master`): built, HTTPS
+
+### Hook and Action
+
+- [ ] `config set link_domain a.m7.test`, `hook enable gh --poll 0`
+- [ ] POST without a token and with a wrong one: 401; valid: 202 with a request id
+- [ ] `GET …/requests/<id>` without a token 401, unknown id 404; the state goes `running` → `done`
+- [ ] Three requests in a row: the first two end `superseded` by the third, the third `done`
+- [ ] The Action (`node deploy/index.js` with the `INPUT_*` variables, `GITHUB_OUTPUT`, `GITHUB_STEP_SUMMARY`):
+  exit 0, outputs `request`, `state`, `job`, `ref`, `image`, `url`, `urls`, summary "… is live"; the token is in no
+  log line, output or summary
+- [ ] The Action with a commit that does not exist: exit 1, `NOT_FOUND`
+
+Never print hook answers whole: an echo app such as whoami sends the `Authorization` header back. Show only chosen
+JSON fields, and leave `::add-mask::` lines out of Action logs.
+
+### Backups and moving
+
+- [ ] Garage app on B (see below): first deploy with `[env] generate`, `garage layout assign` and `apply`,
+  `garage info` healthy
+- [ ] `garage-connect <a> --garage <b>`: bucket, key, restic repository, `password_link`
+- [ ] App with a volume on A: `backup run`, `backup ls`, change the content, `backup restore --snapshot latest
+  --confirm <app>` brings the old content back
+- [ ] B backs up to a target of its own (in the test `garage-connect <b> --garage <b> --allow-self`)
+- [ ] `app move <app> --from <a> --to <b>`: volumes copied ahead, short downtime, source stopped (not deleted),
+  first backup on B, `older` lists the snapshots on A
+- [ ] Forwarding: A answers for the app's domain with B's content
+- [ ] On B: `backup restore <app> --from-node <a> --snapshot <id> --confirm <app>` brings A's older content back
+
+### MCP and agents
+
+- [ ] `nodusctl mcp setup`, `mcp check`, `mcp version`; all tools over stdio
+- [ ] A Python MCP client: read tools, `app_define`, `app_run` with `action="deploy"` as a job, `app_env` with
+  `op="generate"` (fingerprint only), `app_remove` in two steps (a wrong token gives `CONFIRM_INVALID`)
+- [ ] `nodusctl mcp --config <file>` without `NCTL_CONFIG`
+- [ ] `skill install` writes to `~/.claude/skills/nodus` and `~/.agents/skills/nodus`, `--codex` only to the second
+  (test with `HOME` set to a test folder)
+- [ ] Claude Code without the UI, shut off from everything else:
+  `claude -p … --restricted --strict-mcp-config --mcp-config <only the Nodus server> --plugin-dir skills/nodus
+  --tools Read,Skill --allowedTools mcp__nodus` with `ENABLE_CLAUDEAI_MCP_SERVERS=false`. Before anything else,
+  check the init event: only `nodus` among the MCP servers. Read, deploy, and a removal: the agent stops at the
+  preview and asks; after a yes it removes the app
+- [ ] Codex with the skill and `nodusctl mcp`
+- [ ] The copy prompt from the landing page on the fresh machine C, with an agent that may only run `nodusctl`
+  (`--tools Bash,Read,Skill --allowedTools 'Bash(nodusctl:*)'`) and a `nodusctl` wrapper that sets `HOME` and
+  `NCTL_CONFIG` to a test folder
+
+### Only with a published release or a public machine
+
+- [ ] `npm install -g @jungherz-de/nodusctl` from the registry, then the copy prompt in a fresh agent session
+- [ ] `.env` one-time link in a browser
+- [ ] Real Let's Encrypt certificates
+
+## Tested Garage app
+
+`garage.toml` (app file):
+
+```toml
+name = "garage"
+type = "image"
+image = "dxflrs/garage:v2.1.0"
+
+[http]
+domains = ["s3.example.com"]
+port = 3900
+
+[env]
+generate = { GARAGE_RPC_SECRET = "hex:32", GARAGE_ADMIN_TOKEN = "hex:32" }
+
+[[volume]]
+name = "meta"
+mount = "/var/lib/garage/meta"
+
+[[volume]]
+name = "data"
+mount = "/var/lib/garage/data"
+```
+
+Garage's own config, stored with `nodusctl <node> file put garage garage.toml --mount /etc/garage.toml`:
+
+```toml
+metadata_dir = "/var/lib/garage/meta"
+data_dir = "/var/lib/garage/data"
+db_engine = "sqlite"
+replication_factor = 1
+rpc_bind_addr = "[::]:3901"
+rpc_public_addr = "127.0.0.1:3901"
+
+[s3_api]
+s3_region = "garage"
+api_bind_addr = "[::]:3900"
+root_domain = ".s3.example.com"
+
+[admin]
+api_bind_addr = "[::]:3903"
+```
+
+After `deploy garage`, give the Garage node its role once:
+
+```bash
+nodusctl <node> app exec garage --confirm garage -- /garage status          # shows the node id
+nodusctl <node> app exec garage --confirm garage -- /garage layout assign -z dc1 -c 1G <node-id>
+nodusctl <node> app exec garage --confirm garage -- /garage layout apply --version 1
+```
+
+## Last run: 1.0.0, 2026-12-20
+
+OrbStack on a Mac, Ubuntu 24.04.5 arm64, Docker 29.10.2, client from the packed package 1.0.0.
+
+| Area | Result |
+| --- | --- |
+| Client and nodes | passed; `next` hints show a literal `<node>` (backlog) |
+| Apps, deploy, rollback | passed; rollback after about 16 s; `doctor` does not mention the rollback (backlog) |
+| Hook and Action | passed, including `superseded` and the unknown commit |
+| Backups and moving | passed after the fix for `[env] generate` (below); downtime of the move 1.4 s; forwarding with the OrbStack step above |
+| MCP | passed; 27 tools |
+| Claude Code | passed; stopped at the removal preview and asked; after the yes in a resumed session the token was unknown, so it fetched a new preview and removed the app |
+| Codex | not tested, not installed |
+| Copy prompt | passed with the package installed beforehand: the agent found `nodusctl`, ran `skill install`, read `SKILL.md` and `setup.md`, then `node add`, `node init --async`, `status` and `doctor` on C; 11 turns. Shell loops and `a \|\| (b)` were refused by Claude Code's permission check, and the agent went on with single commands |
+| Registry, one-time link, Let's Encrypt | open, need a published release or a public machine |
+
+Found and fixed:
+
+- `[env] generate` created the values only after the compose model was built. On the first deploy the container
+  started without them, and Garage looped with "rpc_secret value is missing" until a second deploy.
+
+Found, decision open:
+
+- Unknown options are ignored. `nodusctl app move <app> --from <a> --to <b> --plan` moved the app: there is no
+  `--plan`, and `nodusctl app move` has no preview (MCP `app_move` has one). The node program does the same
+  (`status --bogus` answers ok).
+
+Found, in the backlog (SPEC.md §17): the `<node>` hints, `doctor` after a rollback, a German message in `volume add`,
+confirmation tokens that do not survive a restart of the MCP server, a Garage example for the backup docs, and the skill's claim that `status` reports `BACKUP_NOT_CONFIGURED` on a node without apps.

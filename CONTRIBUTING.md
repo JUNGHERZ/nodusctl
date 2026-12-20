@@ -23,6 +23,8 @@ tests/smoke/mcp.sh                              # needs Docker: the MCP server's
 claude plugin validate . && claude plugin validate skills/nodus   # if you changed the plugin or the marketplace
 ```
 
+Before a release, go through [tests/smoke/e2e-checklist.md](tests/smoke/e2e-checklist.md) on throwaway machines: nodes, deploys, hooks, backups, moving an app, MCP and an agent, which the tests above cannot cover.
+
 CI runs the same on Python 3.10 to 3.14, and the client on Python 3.9 as well. Commit messages are in English and say in one line what changed, for example "Reject a trailing newline in validated input".
 
 ## Things to know

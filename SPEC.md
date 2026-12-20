@@ -696,3 +696,16 @@ release.
 - A volume with `backup = false` does not move with its app.
 - `config set watchdog false` also stops the watchdog from starting Traefik again.
 - `dns switch` leaves an AAAA record in place when its address is not in `--from-ip`.
+
+Small findings from the end-to-end test of 1.0.0 (`tests/smoke/e2e-checklist.md`):
+
+- `node init --async` and its `next` hints show a literal `<node>` instead of the node's name.
+- `doctor` does not mention an app whose deploy was rolled back and that stays on the old version; only `status`
+  shows it in `last_error`.
+- `volume add` still answers a bad volume name with a German message ("Volume-Name: a-z, …").
+- MCP confirmation tokens live in the memory of the MCP server process. After a restart, for example
+  `claude -p --resume`, they are unknown (`CONFIRM_INVALID`) and the agent has to fetch a new preview.
+- The backup docs have no worked Garage example yet (app file with `[env] generate`, `garage.toml` through
+  `file put`, `garage layout assign` and `apply`); the end-to-end checklist has a tested one.
+- `skills/nodus/setup.md` says `status` reports `BACKUP_NOT_CONFIGURED` without a backup target; it does so only once
+  an app has data (volumes or a database), as `docs/en/json-contract.md` says.
