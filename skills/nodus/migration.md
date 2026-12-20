@@ -72,7 +72,8 @@ how Nodus does it, and it is **deliberately not taken over** (warning `EASYPANEL
    the app file as a commented-out suggestion (`type = "dockerfile"`, `[source] repo/branch/path`).
 3. Switch each app over: take over the comment (`app add --stdin --force`), add the read key from `repokey <app>` to
    the repo as a deploy key without write access, `deploy`, then set up auto-deploy (`apps.md`): the webhook with
-   `nodusctl github connect <node> <app>`, or a GitHub Action with
+   `nodusctl github connect <node> <app>`, the Nodus Action after the repo's tests with
+   `nodusctl github connect <node> <app> --action`, or an Action over SSH with
    `nodusctl github-key <node> <app> --repo owner/name` + workflow `github/deploy.yml`.
 4. Have the user clean up at GitHub: Easypanel's webhook in the repo; revoke the Easypanel GitHub App or the token.
 5. If Easypanel built **without a Dockerfile** (Nixpacks/Buildpacks; a hint in the `notes`): nodectl needs a

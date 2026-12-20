@@ -52,7 +52,7 @@
     <div class="cards">
       <div class="card"><h3>Built for agents</h3><p>Every answer is JSON with an error code and a hint. A skill teaches your agent the workflows; long steps run as jobs and report back.</p></div>
       <div class="card"><h3>Secrets stay out of the chat</h3><p>Values arrive through one-time links and show only as fingerprints. Anything destructive needs a preview and your yes.</p></div>
-      <div class="card"><h3>Push to deploy</h3><p>A GitHub webhook deploys every push, with a check every 15 minutes as a safety net, or a GitHub Action starts the deploy. One command rolls back to an earlier image.</p></div>
+      <div class="card"><h3>Push to deploy</h3><p>A GitHub webhook deploys every push, with a check every 15 minutes as a safety net, or the Nodus Action deploys after your tests and shows the result in the run. If a new version doesn’t come up, the one before starts again by itself.</p></div>
       <div class="card"><h3>Moves in one step</h3><p>Move an app to another node with its data. Its backups, its DNS records at the provider and its webhook move along.</p></div>
       <div class="card"><h3>The whole stack</h3><p>Traefik with SSL and redirects, DNS at LuaDNS and OVH, restic to S3, SFTP or a Garage bucket per node, database dumps, firewall allowlists.</p></div>
       <div class="card"><h3>Monitoring without a panel</h3><p>Metrics with history and a watchdog on every node, plus one status address for Uptime Kuma, UptimeRobot or Prometheus.</p></div>
@@ -104,7 +104,7 @@ And can your SSH key log in as root?</pre>
       <ol class="steps">
         <li><span class="steps__n">1</span><div><strong>Say what you want.</strong> <span class="muted">Type it or dictate it: “Ship the shop to shop.example.com.”</span></div></li>
         <li><span class="steps__n">2</span><div><strong>The agent writes the app file.</strong> <span class="muted">Ports, volumes, domains and the env keys it needs – reviewed like code.</span></div></li>
-        <li><span class="steps__n">3</span><div><strong>Push, and it’s live.</strong> <span class="muted">A webhook or a GitHub Action deploys every push. If a pre-deploy hook fails, the old version keeps running; one command rolls back.</span></div></li>
+        <li><span class="steps__n">3</span><div><strong>Push, and it’s live.</strong> <span class="muted">A webhook deploys every push, or the Nodus Action after your tests. If the new version doesn’t come up, the one before runs again – by itself.</span></div></li>
         <li><span class="steps__n">4</span><div><strong>Production talks back.</strong> <span class="muted">Logs, errors and metrics come into the same session – without a single env value.</span></div></li>
       </ol>
     </div>
@@ -126,9 +126,11 @@ And can your SSH key log in as root?</pre>
 <span class="nds-term__prompt">$</span> nodusctl github connect web-1 shop
 <span class="nds-term__muted">→ a deploy key without write access and a
   webhook at GitHub; every push to the app's
-  branch goes live</span></pre>
+  branch goes live</span>
+<span class="nds-term__muted"># or only after your tests, from the workflow</span>
+<span class="nds-term__prompt">$</span> nodusctl github connect web-1 shop --action</pre>
       </div>
-      <p class="note">The webhook’s secret goes from the node to GitHub without being shown, and the values in your <code>.env</code> never pass through the model.</p>
+      <p class="note">The secret goes from the node to GitHub without being shown, and the values in your <code>.env</code> never pass through the model.</p>
     </div>
   </div>
 </section>
@@ -176,7 +178,7 @@ And can your SSH key log in as root?</pre>
           <tr><th scope="row">Operated by</th><td>A web panel, MCP added on top</td><td class="cmp__us">Your agent first, the command line as fallback</td></tr>
           <tr><th scope="row">Secrets</th><td>An API token in the agent’s hands</td><td class="cmp__us">One-time links, fingerprints only</td></tr>
           <tr><th scope="row">Moving an app</th><td>Coolify and Dokploy move apps with their volumes; DNS and backups by hand</td><td class="cmp__us">One step: data, backups, DNS records at the provider and the webhook move along</td></tr>
-          <tr><th scope="row">Deploys</th><td>Webhooks and CI from the panel</td><td class="cmp__us">Webhook with a safety-net check, GitHub Action, rollback</td></tr>
+          <tr><th scope="row">Deploys</th><td>Webhooks and CI from the panel</td><td class="cmp__us">Webhook with a safety-net check, Nodus Action after your tests, automatic rollback</td></tr>
           <tr><th scope="row">Monitoring</th><td>Dashboards in the panel</td><td class="cmp__us">A status address for Uptime Kuma and the like, and Prometheus</td></tr>
           <tr><th scope="row">Your upkeep</th><td>Run and secure the panel</td><td class="cmp__us">Nothing beyond the nodes</td></tr>
           <tr><th scope="row">Vibe coding</th><td>MCP access</td><td class="cmp__us">Skill, MCP, and logs and metrics back in the session</td></tr>

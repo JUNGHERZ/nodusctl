@@ -1,0 +1,46 @@
+name: Nodus deploy
+description: Deploy a commit to a Nodus node over HTTPS and wait for the result.
+branding:
+  icon: upload-cloud
+  color: green
+inputs:
+  url:
+    description: The app's deploy URL (nodusctl <node> hook show <app>), usually vars.NODUS_DEPLOY_URL.
+    required: true
+  token:
+    description: The app's deploy token, usually secrets.NODUS_DEPLOY_TOKEN.
+    required: true
+  ref:
+    description: The commit, branch or tag to deploy. By default the commit of the run.
+    required: false
+    default: ${{ github.sha }}
+  wait:
+    description: Wait for the deploy and fail the step if it fails. With false the step ends once the node accepted it.
+    required: false
+    default: "true"
+  timeout:
+    description: Seconds to wait for the result.
+    required: false
+    default: "900"
+  interval:
+    description: Seconds between two questions for the state.
+    required: false
+    default: "5"
+outputs:
+  state:
+    description: done, failed, superseded or skipped; queued with wait false.
+  request:
+    description: The ID of the deploy request on the node.
+  job:
+    description: The ID of the deploy job on the node.
+  ref:
+    description: The commit that runs now.
+  image:
+    description: The image that runs now.
+  url:
+    description: The app's first URL.
+  urls:
+    description: All URLs of the app, as a JSON list.
+runs:
+  using: node24
+  main: index.js

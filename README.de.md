@@ -20,7 +20,7 @@
 
 - 🤖 **Für Agenten gebaut** — jede Antwort ist ein JSON-Objekt mit Fehlercodes und Hinweisen; ein Skill bringt deinem Agenten die Abläufe bei, lange Schritte laufen als Jobs, die er verfolgen kann, und die Kommandozeile ist für den Moment da, in dem du selbst tippen willst
 - 🔐 **Geheimnisse bleiben aus dem Chat** — Werte kommen über Einmal-Links und erscheinen nur als Fingerabdrücke; Agenten erzeugen Zufallswerte und kopieren Werte zwischen Knoten, ohne sie zu sehen, und alles Destruktive braucht eine Vorschau und dein Ja
-- 🚀 **Push to Deploy** — ein GitHub-Webhook über die eigene Domain der App deployt jeden Push, mit einem Nachschauen alle 15 Minuten als Netz, oder eine GitHub Action tut es; jedes Image trägt seinen Commit, ein Befehl rollt zurück
+- 🚀 **Push to Deploy** — ein GitHub-Webhook über die eigene Domain der App deployt jeden Push, mit einem Nachschauen alle 15 Minuten als Netz, oder die Nodus Action deployt nach deinen Tests und meldet sich im Lauf; eine Version, die nicht hochkommt, wird von selbst zurückgerollt
 - 🧳 **Umzug in einem Schritt** — `nodusctl app move` bringt eine App samt Daten auf einen anderen Knoten; ihre Backups, ihre DNS-Einträge beim Anbieter und ihr Webhook ziehen mit, und die App ist nur Sekunden weg
 - 🧱 **Der ganze Stack** — Traefik mit Let's Encrypt und Umleitungen, DNS bei LuaDNS und OVH, restic nach S3, SFTP oder in einen Garage-Bucket je Knoten, Datenbank-Dumps, Firewall-Freigaben, Updates und die Übernahme laufender Container
 - 📈 **Überwachung ohne Panel** — Metriken mit Verlauf und ein Watchdog auf jedem Knoten, `doctor` mit Lösungen und eine Statusadresse für Uptime Kuma, UptimeRobot, Better Stack oder Prometheus
@@ -63,7 +63,7 @@ Nodus ist für Agenturen, Softwareteams und Unternehmen gemacht, die ihre Apps a
 | **Bedienung** | ⚠️ ein Web-Panel, MCP aufgesetzt | ✅ zuerst dein Agent, die Kommandozeile als Rückfall |
 | **Geheimnisse** | ⚠️ ein API-Token in der Hand des Agenten | ✅ Einmal-Links, nur Fingerabdrücke |
 | **Umzug einer App** | ⚠️ Coolify und Dokploy ziehen Apps samt Volumes um; DNS und Backups von Hand | ✅ ein Schritt: Daten, Backups, DNS-Einträge beim Anbieter und der Webhook ziehen mit |
-| **Deploys** | ✅ Webhooks und CI aus dem Panel | ✅ Webhook mit Nachschauen als Netz, GitHub Action, Rollback |
+| **Deploys** | ✅ Webhooks und CI aus dem Panel | ✅ Webhook mit Nachschauen als Netz, die Nodus Action nach deinen Tests, automatischer Rollback |
 | **Überwachung** | ⚠️ Dashboards im Panel | ✅ eine Statusadresse für Uptime Kuma und Co. sowie Prometheus |
 | **Dein Aufwand** | ❌ das Panel betreiben und absichern | ✅ nichts außer den Knoten |
 | **Vibe-Coding** | ⚠️ MCP-Zugang | ✅ Skill, MCP sowie Logs und Metriken zurück in der Session |
@@ -103,6 +103,7 @@ nodusctl web-1 env link shop         # ein Einmal-Link: du gibst die .env-Werte 
 nodusctl web-1 plan shop             # was ein Deploy ändern würde
 nodusctl web-1 deploy shop
 nodusctl github connect web-1 shop   # Deploy bei jedem Push (mit angemeldeter GitHub CLI)
+nodusctl github connect web-1 shop --action   # oder: Deploy nach deinen Tests, aus deinem Workflow
 ```
 
 ### Deinen Agenten anbinden

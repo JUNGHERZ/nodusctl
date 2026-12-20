@@ -121,6 +121,8 @@ interval = "30s"
 
 [deploy]
 keep_images = 5                 # for rollback
+health_timeout = 120            # seconds until the new container runs steadily; 0 = no check (section 8)
+rollback = true                 # the version before starts again if the new one doesn't come up
 # trigger = "webhook"           # webhook | poll | manual (section 16)
 
 # Docker options (passed on to Compose; mainly for adopted containers such as Home Assistant/Z-Wave)
@@ -268,7 +270,8 @@ yet; `deploy` always fetches the latest version. A lock per app prevents paralle
 
 ## 8. Auto-deploy via GitHub
 
-There are two ways: a webhook on the node (`nodusctl github connect`, section 16) or a GitHub Action with a deploy key:
+There are three ways: a webhook on the node (`nodusctl github connect`, section 16), the Nodus Action over HTTPS after
+the repository's tests (`nodusctl github connect --action`, below) or a GitHub Action with a deploy key over SSH:
 
 1. `nodusctl github-key <node> <app> --repo owner/name` creates a key pair locally, registers the public part on the
    node and – with `gh` – creates the secrets `NODECTL_SSH_KEY`, `NODECTL_HOST`, `NODECTL_KNOWN_HOSTS`.
@@ -277,6 +280,27 @@ There are two ways: a webhook on the node (`nodusctl github connect`, section 16
    `command="nodectl ssh-deploy <app>",no-pty,no-port-forwarding,…`.
 3. Workflow template: `github/deploy.yml`. The action sends only the commit SHA; everything else is refused.
 4. Private repos: `nodectl repokey <app>` returns a public key for GitHub's "Deploy keys" (read only).
+
+**Nodus Action** (`deploy/`: `action.yml` and `index.js`, JavaScript without dependencies, `runs.using: node24`;
+template `github/nodus-deploy.yml`, used as `JUNGHERZ/nodusctl/deploy@v<VERSION>`). It POSTs `{"ref": <sha>}` with
+`Authorization: Bearer <secret>` to the app's hook URL (only https, except localhost; no redirects followed; four
+tries on network errors, 429 and 5xx), then asks `GET <hook URL>/requests/<request>` every `interval` seconds until
+a final state or `timeout` (900 s). `done` sets the outputs `state, request, job, ref, image, url, urls` and the step
+summary; `failed` and `skipped` fail the step with code, message and hint; `superseded` is a notice. A node older than
+1.0 answers without `request`: a warning, the step succeeds. `nodusctl github connect --action` registers the read
+key, enables the hook with `--poll 0` (unless `--poll` is given), stores the variable `NODUS_DEPLOY_URL` and the
+secret `NODUS_DEPLOY_TOKEN` (`hook secret --reveal` → `gh secret set` via stdin) and turns off active webhooks at
+GitHub that point to the same URL (`WEBHOOK_STILL_ACTIVE` if that fails).
+
+**Health check and rollback** (every deploy of a `dockerfile` or `image` app, whatever started it). After `_apply`,
+`wait_healthy` reads `docker inspect` every 2 s: `healthy`, or without a health check 10 s running without a restart,
+passes; exited or dead, two restarts or `unhealthy` fail with `NOT_RUNNING`; a container not recreated by the deploy
+passes at once. `[deploy] health_timeout` (120, 0–3600, 0 = off); still `starting` at the end is the warning
+`HEALTH_PENDING`. On failure, with an earlier image that differs (for `dockerfile` still on the node) and
+`[deploy] rollback` not `false`: like `rollback` (pin the image and ref, `_apply` without build and hooks), check again,
+then `ROLLED_BACK` with `data.rolled_back_to` and `data.failed_version` next to `error`, `state.last_error` and the
+audit event `deploy.rolled_back`. If the old version fails too: `NOT_RUNNING` ("failed too"). A `pre_deploy`
+migration is not undone. `compose` and `database` apps are not checked.
 
 ## 9. Backups
 
@@ -604,7 +628,15 @@ read-only and `hooks/spool` writable only) checks `X-Hub-Signature-256` (HMAC-SH
 operation is already running, the order waits in `hooks/pending` and the watchdog (every 2 min) picks it up. The
 watchdog also checks with `git ls-remote` (safety net for lost webhooks) and keeps the receiver running. A failed
 commit is not retried automatically (`state.last_auto`); a job that died without a result (for example in a reboot)
-gets one more try. Other CI: `Authorization: Bearer <secret>`, optionally `{"ref": "<sha>"}`.
+gets one more try. Other CI and the Nodus Action: `Authorization: Bearer <secret>`, optionally `{"ref": "<sha>"}`.
+The answer (202) carries a `request` ID (16 hex). Its state lives in `hooks/spool/status/<app>/<request>.json`, written
+before the order goes into the inbox: `queued` (receiver) → `waiting`, `running` with `job`, `superseded` with
+`superseded_by`, `skipped` with `reason` (`hook run`) → `done` with `result` (ref, image, urls) or `failed` with `error`
+(redacted with the app's `.env`, `rolled_back_to` after a rollback) (the deploy job, `NODECTL_HOOK_REQUEST`).
+`GET …/requests/<request>` with the same token returns it (401 without, 404 unknown); the receiver allows 60 requests
+per minute and address. `hook run` turns a `running` state whose job ended into `done`/`failed` (`JOB_LOST` for a job
+without a result) and removes states after 7 days. At its end, a deploy moves a waiting order from `hooks/pending`
+into the inbox at once, never over a newer push.
 Commands: `hook show/enable/disable/link/secret/rotate`; `nodusctl github connect` sets up the read key and the webhook
 with the local `gh` (secret: node → nodusctl → gh stdin).
 
@@ -649,8 +681,7 @@ Traefik does not run yet) and in the import; errors become warnings.
 - Deploy without downtime (blue-green via Traefik)
 - Coexistence mode with Easypanel: nodectl without its own Traefik, routing via Easypanel's Traefik, migration app by app
 - MCP: OAuth instead of a token URL
-- Deploy health check (`[http] health`), automatic rollback on failure
-- Deploy status back to GitHub (commit status)
+- Deploy status back to GitHub for webhook deploys (commit status); the Nodus Action shows it in its run already
 - Builds without a Dockerfile (Nixpacks/Buildpacks), for Easypanel apps that were built that way
 - Monitoring: notifications on warnings (e-mail/webhook); the status address with token, JSON and Prometheus format
   already exists in the MCP server (section 14)

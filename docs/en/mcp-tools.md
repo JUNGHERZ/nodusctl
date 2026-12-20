@@ -201,7 +201,7 @@ The server sends these rules as its instructions when a client connects:
 - **Root steps:** `node init`, `node update` and `node migrate` run only locally with `nodusctl`, and so does installing the MCP server.
 - **Plain-text secrets:** `env get`, `backup password` and `hook secret` have no tool; one-time links take their place.
 - **Gateway keys:** `gatewaykey add`, `ls` and `rm` never run through a gateway key.
-- **Steps with your local `gh`:** `nodusctl github connect` and `nodusctl github-key`.
+- **Steps with your local `gh`:** `nodusctl github connect`, also with `--action` for the Nodus Action, and `nodusctl github-key`.
 - **Commands without a tool:** ports and volumes change through the app file with `app_define`. `certs import`, `env import`, `link note`, `app adopt-cleanup`, `garage revoke`, `dns provider rm`, `rules clear`, `deploykey add`, `deploykey rm` and `helper build` run with `nodusctl`.
 
 ## Next

@@ -25,7 +25,7 @@ on errors read `error.code` and `error.hint`, and tell the user about `warnings`
 
 Root steps and a few local steps run **only in a shell**, never through the connector: setting up a node
 (`nodusctl node init`) or updating it (`nodusctl node update`), migrating Easypanel (`nodusctl node migrate`), the
-deploy key for a GitHub Action (`nodusctl github-key`), installing the MCP server (`mcp.md`). With only the connector:
+GitHub steps with `gh` (`nodusctl github connect`, also `--action`, and `nodusctl github-key`), installing the MCP server (`mcp.md`). With only the connector:
 give the user the exact command.
 
 The node itself says which commands exist: `nodusctl <node> describe` or `nodectl_read(command="describe")`.
@@ -40,7 +40,7 @@ Read first, then change: `status` → `app show`/`plan` → change → `status`/
 | Overview | `nodes_list(check=true)`, `node_status` | `nodusctl node ls`, `nodusctl all status` |
 | New app | `app_define` → `app_env(op="check")` → `app_run(action="deploy")` | `app add <app> --stdin` → `env check` → `plan` → `deploy` |
 | Change | `app_define(replace=true)` → `app_run(action="apply")` | `app add --stdin --force` / `volume add` / `port add` → `plan` → `apply` |
-| Auto-deploy | `app_webhook(op="enable")` → `op="link"` | `nodusctl github connect <node> <app>` (with gh) or `hook enable` → `hook link` |
+| Auto-deploy | `app_webhook(op="enable")` → `op="link"` | `nodusctl github connect <node> <app>` (with gh; `--action`: after the tests) or `hook enable` → `hook link` |
 | Copy a value | `app_env(op="copy", to_app=…, to_node=…)` | `env copy …` / `nodusctl env copy node/app/KEY node2/app2` |
 | Failed deploy | `app_run(action="rollback")` | `rollback <app>` |
 | Adopt a container | `app_adopt` (preview → OK → confirm_token) | `app adopt <c>` → `--confirm <app>` |
@@ -91,7 +91,7 @@ nodusctl repository or npm package.
 | File | When |
 |---|---|
 | `setup.md` | client, new node, existing server, updating, node rules, notices for agents, DNS, firewall, link domain |
-| `apps.md` | app file (TOML), types, GitHub deploy, auto-deploy (webhook, `github connect`), app file in the repo (`nodectl.toml`), proxy, redirects, renaming, Compose, hooks, start scripts, commands in containers, adoption, updates |
+| `apps.md` | app file (TOML), types, GitHub deploy, auto-deploy (webhook, Nodus Action, `github connect`), health check and rollback, app file in the repo (`nodectl.toml`), proxy, redirects, renaming, Compose, hooks, start scripts, commands in containers, adoption, updates |
 | `secrets.md` | create, import, view and edit .env, formats, copying between apps/nodes, templates, database passwords |
 | `move-backup.md` | backup target (Garage S3 per node, other S3 via one-time link, SFTP), backing up, restoring, backups after a move, moving between nodes, DNS |
 | `migration.md` | Easypanel → Nodus, including GitHub deploys from Easypanel and lessons from real migrations |

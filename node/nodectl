@@ -58,8 +58,10 @@ def emit_error(command: str, f: Fail) -> int:
     err = {"code": f.code, "message": f.message}
     if f.hint:
         err["hint"] = f.hint
-    print(json.dumps({"ok": False, "command": command, "node": socket.gethostname(), "error": err},
-                     ensure_ascii=False))
+    out = {"ok": False, "command": command, "node": socket.gethostname(), "error": err}
+    if getattr(f, "data", None):  # part of the work was done, e.g. the version before runs again (ROLLED_BACK)
+        out["data"] = f.data
+    print(json.dumps(out, ensure_ascii=False))
     return f.exit_code
 
 
@@ -503,6 +505,11 @@ def validate_app(app: str, cfg: dict) -> list[dict]:
     pm = dep.get("poll_minutes")
     if pm is not None and (not isinstance(pm, int) or not 0 <= pm <= 1440):
         raise Fail("CONFLICT", "[deploy].poll_minutes: 0–1440 (0 = off)")
+    ht = dep.get("health_timeout")
+    if ht is not None and (isinstance(ht, bool) or not isinstance(ht, int) or not 0 <= ht <= 3600):
+        raise Fail("CONFLICT", "[deploy].health_timeout: 0–3600 seconds (0 = no check after a deploy)")
+    if not isinstance(dep.get("rollback", True), bool):
+        raise Fail("CONFLICT", "[deploy].rollback: true or false")
     if t in ("dockerfile",) and not src.get("repo"):
         raise Fail("CONFLICT", "type=dockerfile requires [source].repo")
     if t == "compose" and not (src.get("repo") or (ROOT / "src" / app).exists()):
@@ -1902,6 +1909,104 @@ def wait_running(container: str, timeout: int = 90) -> None:
     raise Fail("NOT_RUNNING", f"{container} is not running stably", "nodectl logs …")
 
 
+HEALTH_SETTLE = 10  # seconds a new container without a health check has to run without a restart
+
+
+def _started_before(started_at: str, t: float) -> bool:
+    try:
+        ts = _dt.datetime.strptime(started_at[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=_dt.timezone.utc).timestamp()
+    except ValueError:
+        return False
+    return ts < t - 1
+
+
+def wait_healthy(app: str, container: str, timeout: int, started: float) -> dict:
+    """After a deploy the container has to come up: `healthy` if it has a health check, otherwise HEALTH_SETTLE
+    seconds without a restart. An exit, a crash loop or `unhealthy` fail at once (NOT_RUNNING). A health check that
+    still says `starting` when the time is up is reported, not failed. A container that this deploy did not
+    recreate (started before `started`) passes at once if it runs."""
+    import time
+    t0, first_rc, up_since = time.monotonic(), None, None
+    while True:
+        r = docker(["inspect", container, "--format", "{{.State.Running}} {{.State.Restarting}} {{.RestartCount}} "
+                    "{{.State.Status}} {{.State.StartedAt}} {{if .State.Health}}{{.State.Health.Status}}{{end}}"],
+                   check=False, timeout=30)
+        if r.returncode != 0:
+            raise Fail("NOT_RUNNING", f"{container} does not exist after the deploy", f"nodectl logs {app}")
+        running, restarting, rc, status, started_at, health = (r.stdout.split() + [""] * 6)[:6]
+        rc = int(rc) if rc.isdigit() else 0
+        first_rc = rc if first_rc is None else first_rc
+        if rc - first_rc >= 2 or status in ("exited", "dead"):  # crash loop or gone
+            raise Fail("NOT_RUNNING", f"{container} does not start (status {status}, {rc - first_rc} restarts)",
+                       f"nodectl logs {app}")
+        if health == "unhealthy":
+            raise Fail("NOT_RUNNING", f"{container} fails its health check (unhealthy)", f"nodectl logs {app}")
+        up = running == "true" and restarting == "false"
+        elapsed = time.monotonic() - t0
+        if up and health in ("", "healthy") and _started_before(started_at, started):
+            return {"recreated": False, "health": health or None, "seconds": 0}
+        if up:
+            up_since = elapsed if up_since is None else up_since
+            if health == "healthy" or (not health and elapsed - up_since >= HEALTH_SETTLE):
+                return {"recreated": True, "health": health or None, "seconds": round(elapsed)}
+        else:
+            up_since = None
+        if elapsed >= max(timeout, HEALTH_SETTLE):
+            if up and health == "starting":
+                return {"recreated": True, "health": "starting", "seconds": round(elapsed)}
+            raise Fail("NOT_RUNNING", f"{container} is not running stably after {round(elapsed)} s", f"nodectl logs {app}")
+        time.sleep(2)
+
+
+def _short(v: dict) -> str:
+    return (v.get("ref") or "")[:12] or v.get("image") or "?"
+
+
+def deploy_health(app: str, before: dict, res: dict, started: float) -> list[dict]:
+    """After a deploy of a dockerfile or image app, the new version has to come up ([deploy] health_timeout,
+    120 s; 0 = no check). If it doesn't, the version before starts again ([deploy] rollback, on by default) and the
+    deploy fails with ROLLED_BACK. Returns warnings."""
+    import time
+    cfg = load_app(app)
+    dep = cfg.get("deploy", {})
+    timeout = int(dep.get("health_timeout", 120))
+    if cfg["type"] not in ("dockerfile", "image") or timeout <= 0:
+        return []
+    container = cfg.get("container_name") or f"nc-{app}"
+    try:
+        h = wait_healthy(app, container, timeout, started)
+    except Fail as f:
+        prev = {"ref": before.get("ref"), "image": before.get("image")}
+        new = {"ref": res.get("ref"), "image": res.get("image")}
+        # an image beyond [deploy] keep_images is gone for a dockerfile app; an image app pulls it again
+        can = bool(prev["image"]) and prev["image"] != new["image"] and \
+            (cfg["type"] != "dockerfile" or image_exists(prev["image"]))
+        if not can or dep.get("rollback", True) is False:
+            save_state(app, last_error=f.message)
+            if can:
+                f.hint = f"nodectl logs {app}; back to the version before: nodectl rollback {app}"
+            raise
+        try:
+            save_state(app, pinned_image=prev["image"], ref=prev["ref"])
+            t1 = time.time()
+            _apply(app, cfg, build=False, skip_hooks=True)
+            wait_healthy(app, container, timeout, t1)
+        except Fail as rf:
+            save_state(app, last_error=f"{f.message}; rollback to {_short(prev)} failed: {rf.message}")
+            raise Fail("NOT_RUNNING", f"{f.message}. Starting the version before ({_short(prev)}) failed too: {rf.message}",
+                       f"nodectl logs {app}")
+        msg = f"The new version {_short(new)} did not come up: {f.message}. The version before, {_short(prev)}, runs again."
+        save_state(app, last_error=msg)
+        audit("deploy.rolled_back", app=app, failed=new, to=prev)
+        err = Fail("ROLLED_BACK", msg, f"nodectl logs {app} shows why; the next deploy replaces the version before")
+        err.data = {"rolled_back_to": prev, "failed_version": new}
+        raise err
+    if h.get("health") == "starting":
+        return [{"code": "HEALTH_PENDING", "message": f"{container} runs, but its health check still says starting "
+                 f"after {h['seconds']} s", "hint": "Not rolled back; [deploy] health_timeout waits longer"}]
+    return []
+
+
 EXEC_MAX_OUT = 60_000        # characters kept per stream (the end, where errors are)
 EXEC_MAX_STDIN = 1_000_000   # script size via --stdin
 
@@ -2205,12 +2310,24 @@ def cmd_apply(args, opts):
 
 
 def cmd_deploy(args, opts):
+    import time
     app = _arg(args, 0, "app")
     cfg = load_app(app)
     ref = opts.get("ref") if isinstance(opts.get("ref"), str) else None
-    with AppLock(app):
-        res = _apply(app, cfg, ref=ref, build=True, skip_hooks=bool(opts.get("skip-hooks")))
+    rid = os.environ.get("NODECTL_HOOK_REQUEST") or None  # set by `hook run` for a request from the receiver
+    try:
+        with AppLock(app):
+            before, started = load_state(app), time.time()
+            res = _apply(app, cfg, ref=ref, build=True, skip_hooks=bool(opts.get("skip-hooks")))
+            res["warnings"] += deploy_health(app, before, res, started)
+    except Fail as f:
+        hook_status(app, rid, state="failed", error=status_error(app, f), **(getattr(f, "data", None) or {}))
+        raise
+    finally:
+        hook_next(app)
     audit("deploy", app=app, ref=res["ref"], image=res["image"])
+    hook_status(app, rid, state="done", result={k: res.get(k) for k in ("ref", "image", "urls")},
+                warnings=[status_error(app, w) for w in res["warnings"]])
     return emit("deploy", res, res.pop("warnings"))
 
 
@@ -3524,6 +3641,119 @@ def hook_sync(app: str, cfg: dict, rotate: bool = False) -> dict | None:
     return data
 
 
+REQ_RE = re.compile(r"^[0-9a-f]{16}\Z")  # id of a deploy request that came through the receiver
+HOOK_STATUS_DAYS = 7
+
+
+def hook_status_file(app: str, rid: str) -> Path:
+    return hooks_dir() / "spool" / "status" / app / f"{rid}.json"
+
+
+def hook_status_read(app: str, rid: str) -> dict | None:
+    if not APP_RE.match(app or "") or not REQ_RE.match(rid or ""):
+        return None
+    try:
+        st = json.loads(hook_status_file(app, rid).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return st if isinstance(st, dict) else None
+
+
+def hook_status(app: str, rid: str | None, **fields) -> None:
+    """State of one deploy request that came through the receiver, in spool/status/<app>/<id>.json; the receiver
+    answers GET …/<app>/requests/<id> with it. The receiver writes queued; `hook run` waiting, running, skipped and
+    superseded; the deploy job done and failed. Never fails its caller."""
+    if not rid or not REQ_RE.match(rid) or not APP_RE.match(app or ""):
+        return
+    cur = hook_status_read(app, rid) or {"app": app, "request": rid}
+    cur.update(fields)
+    cur["updated"] = now()
+    try:
+        atomic_write(hook_status_file(app, rid), json.dumps(cur), 0o644)
+    except OSError:
+        pass
+
+
+def status_error(app: str, e) -> dict:
+    """An error or warning (Fail or dict) for the state of a deploy request: it ends up in a CI log, so the values
+    of the app's .env are replaced by their names."""
+    if isinstance(e, Fail):
+        code, msg, hint = e.code, e.message, e.hint
+    else:
+        code, msg, hint = e.get("code"), e.get("message") or "", e.get("hint")
+    try:
+        msg = redact(str(msg), app)[0]
+    except (OSError, ValueError, Fail):
+        msg = "(not shown: the app's .env could not be read to hide its values)"
+    return {"code": code, "message": msg[-800:], **({"hint": hint} if hint else {})}
+
+
+def hook_supersede(app: str, job: dict) -> None:
+    """The newest push wins: requests of the app older than `job` that have not started never will."""
+    rid, ts = job.get("request"), job.get("ts")
+    d = hooks_dir() / "spool" / "status" / app
+    if not rid or not isinstance(ts, (int, float)) or not d.is_dir():
+        return
+    for f in d.glob("*.json"):
+        st = hook_status_read(app, f.stem) if f.stem != rid else None
+        if st and st.get("state") in ("queued", "waiting") and isinstance(st.get("ts"), (int, float)) and st["ts"] < ts:
+            hook_status(app, f.stem, state="superseded", superseded_by=rid)
+
+
+def hook_status_sweep() -> None:
+    """A deploy job that ended without writing its state (stopped, node restarted) gets it from the job record;
+    states older than HOOK_STATUS_DAYS go."""
+    import time
+    base = hooks_dir() / "spool" / "status"
+    if not base.is_dir():
+        return
+    limit = time.time() - HOOK_STATUS_DAYS * 86400
+    for d in base.iterdir():
+        if not d.is_dir() or not APP_RE.match(d.name):
+            continue
+        for f in d.glob("*.json"):
+            try:
+                if f.stat().st_mtime < limit:
+                    f.unlink(missing_ok=True)
+                    continue
+            except OSError:
+                continue
+            st = hook_status_read(d.name, f.stem)
+            if not st or st.get("state") != "running" or not st.get("job"):
+                continue
+            try:
+                info = job_info(str(st["job"]))
+            except Fail:
+                continue
+            res = info.get("result") or {}
+            if info["state"] == "done":
+                data = res.get("data") or {}
+                hook_status(d.name, f.stem, state="done", result={k: data.get(k) for k in ("ref", "image", "urls")})
+            elif info["state"] == "failed":
+                hook_status(d.name, f.stem, state="failed", error=status_error(d.name, res.get("error") or {}))
+            elif info["state"] == "lost":
+                hook_status(d.name, f.stem, state="failed", error={
+                    "code": "JOB_LOST", "message": "The deploy ended without a result (node restarted or process stopped)",
+                    "hint": f"nodectl job status {st['job']}"})
+        try:
+            d.rmdir()  # only when empty
+        except OSError:
+            pass
+
+
+def hook_next(app: str) -> None:
+    """A webhook deploy that waited for a running one goes back to the inbox: it starts now, not with the next
+    watchdog run. Never over a newer push that is in the inbox already."""
+    pend = hooks_dir() / "pending" / f"{app}.json"
+    if not pend.exists():
+        return
+    try:
+        os.link(pend, hooks_dir() / "spool" / "inbox" / f"{app}.json")
+    except OSError:  # FileExistsError: a newer push waits there and wins anyway
+        return
+    pend.unlink(missing_ok=True)
+
+
 HOOK_PATH = "/.well-known/nodectl-hook/"
 
 
@@ -3631,8 +3861,9 @@ def ensure_hook_receiver() -> dict:
     return {"running": True, "domain": domain, "started": True}
 
 
-def cmd_hook_serve(args, opts):
-    """Runs inside the receiver container: checks GitHub's signature, writes one job file per app. No Docker access."""
+def hook_server(port: int, host: str = "0.0.0.0"):
+    """The receiver: checks GitHub's signature or the bearer token, writes one job file per app and answers for the
+    state of a deploy request. Runs in its container without Docker access; returns the server, not yet serving."""
     import hmac
     import http.server
     import threading
@@ -3670,11 +3901,7 @@ def cmd_hook_serve(args, opts):
             self.end_headers()
             self.wfile.write(body)
 
-        def do_GET(self):
-            self.reply(405, {"ok": False, "message": "nodectl webhook: POST only (GitHub push)"})
-
-        def do_POST(self):
-            m = re.match(r"^/(hook|\.well-known/nodectl-hook)/([a-z0-9][a-z0-9-]{0,40})/?\Z", self.path.split("?")[0])
+        def rate_ok(self) -> bool:
             ip = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip() or self.client_address[0]
             t0 = time.time()
             with lock:
@@ -3682,7 +3909,45 @@ def cmd_hook_serve(args, opts):
                 rate[ip] = hits
                 if len(rate) > 5000:
                     rate.clear()
-            if len(hits) > 60:
+            return len(hits) <= 60
+
+        def conf_for(self, app: str, via_domain: bool) -> tuple[dict | None, str | None]:
+            """The app's receiver settings, or None and why not."""
+            try:
+                conf = json.loads((conf_dir / f"{app}.json").read_text())
+            except (OSError, ValueError):
+                conf = None
+            if not isinstance(conf, dict) or not conf.get("secret"):
+                return None, None
+            host = (self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "").split(":")[0].lower()
+            if via_domain and host not in (conf.get("domains") or []):  # app path only on this app's own domains
+                return None, f"Domain {host} does not belong to the app"
+            return conf, None
+
+        def do_GET(self):
+            """State of a deploy request: GET …/<app>/requests/<id> with the same bearer token as the POST."""
+            m = re.match(r"^/(hook|\.well-known/nodectl-hook)/([a-z0-9][a-z0-9-]{0,40})/requests/([0-9a-f]{16})/?\Z",
+                         self.path.split("?")[0])
+            if not m:
+                return self.reply(405, {"ok": False, "message": "nodectl webhook: POST only (GitHub push); "
+                                                                "GET …/<app>/requests/<id> for the state of a deploy"})
+            if not self.rate_ok():
+                return self.reply(429, {"ok": False, "message": "too many requests"})
+            app, rid = m.group(2), m.group(3)
+            conf, _ = self.conf_for(app, m.group(1) != "hook")
+            if not conf:
+                return self.reply(404, {"ok": False, "message": "no webhook for this app"})
+            auth = self.headers.get("Authorization") or ""
+            if not (auth.startswith("Bearer ") and hmac.compare_digest(auth[7:].strip().encode(), conf["secret"].encode())):
+                return self.reply(401, {"ok": False, "message": "Authorization: Bearer <secret> required"})
+            st = hook_status_read(app, rid)
+            if st is None:
+                return self.reply(404, {"ok": False, "message": "unknown request", "request": rid})
+            return self.reply(200, {**{k: v for k, v in st.items() if k not in ("ok", "ts")}, "ok": True})
+
+        def do_POST(self):
+            m = re.match(r"^/(hook|\.well-known/nodectl-hook)/([a-z0-9][a-z0-9-]{0,40})/?\Z", self.path.split("?")[0])
+            if not self.rate_ok():
                 return self.reply(429, {"ok": False, "message": "too many requests"})
             if not m:
                 return self.reply(404, {"ok": False})
@@ -3695,17 +3960,9 @@ def cmd_hook_serve(args, opts):
                 return self.reply(413, {"ok": False, "message": "too large"})
             body = self.rfile.read(n) if n else b""
             delivery = (self.headers.get("X-GitHub-Delivery") or "")[:64]
-            conf = None
-            try:
-                conf = json.loads((conf_dir / f"{app}.json").read_text())
-            except (OSError, json.JSONDecodeError):
-                pass
+            conf, why = self.conf_for(app, via_domain)
             if not conf:
-                log({"app": app, "status": 404, "delivery": delivery})
-                return self.reply(404, {"ok": False, "message": "no webhook for this app"})
-            host = (self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "").split(":")[0].lower()
-            if via_domain and host not in (conf.get("domains") or []):  # app path only on this app's own domains
-                log({"app": app, "status": 404, "delivery": delivery, "reason": f"Domain {host} does not belong to the app"})
+                log({"app": app, "status": 404, "delivery": delivery, **({"reason": why} if why else {})})
                 return self.reply(404, {"ok": False, "message": "no webhook for this app"})
             secret = conf["secret"].encode()
             sig, auth, source = self.headers.get("X-Hub-Signature-256") or "", self.headers.get("Authorization") or "", None
@@ -3740,16 +3997,24 @@ def cmd_hook_serve(args, opts):
                 ref = payload.get("after") if SHA_RE.match(str(payload.get("after") or "")) else None
             elif isinstance(payload, dict) and REF_RE.match(str(payload.get("ref") or "")):
                 ref = payload["ref"]
-            job = {"app": app, "ref": ref, "delivery": delivery, "source": source, "at": now()}
+            rid = secrets.token_hex(8)
+            job = {"app": app, "ref": ref, "delivery": delivery, "source": source, "at": now(), "ts": time.time(),
+                   "request": rid}
+            hook_status(app, rid, state="queued", ref=ref, source=source, at=job["at"], ts=job["ts"])
             tmp = spool / "tmp" / f"{app}.{secrets.token_hex(4)}.json"
             tmp.write_text(json.dumps(job), encoding="utf-8")
             os.replace(tmp, spool / "inbox" / f"{app}.json")  # newest push wins
-            log({"app": app, "status": 202, "event": "push", "delivery": delivery, "ref": ref})
-            return self.reply(202, {"ok": True, "accepted": True, "app": app, "ref": ref,
-                                    "note": "Deploy starts on the node"})
+            log({"app": app, "status": 202, "event": "push", "delivery": delivery, "ref": ref, "request": rid})
+            return self.reply(202, {"ok": True, "accepted": True, "app": app, "ref": ref, "request": rid,
+                                    "note": "Deploy starts on the node. Its state: GET <this URL>/requests/<request> "
+                                            "with the same bearer token"})
 
-    srv = http.server.ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("HOOK_PORT", "8080"))), H)
-    srv.serve_forever()
+    return http.server.ThreadingHTTPServer((host, port), H)
+
+
+def cmd_hook_serve(args, opts):
+    """Runs inside the receiver container (hook_server). No Docker access."""
+    hook_server(int(os.environ.get("HOOK_PORT", "8080"))).serve_forever()
     return EXIT_OK
 
 
@@ -3766,7 +4031,8 @@ def app_busy(app: str) -> bool:
 
 
 def hook_run() -> list[dict]:
-    """Take webhook jobs from the inbox (and postponed ones) and start deploy jobs. Never leaves files in the inbox."""
+    """Take webhook jobs from the inbox (and postponed ones) and start deploy jobs. Never leaves files in the inbox.
+    Keeps the state of each deploy request (hook_status) in step."""
     inbox, pend = hooks_dir() / "spool" / "inbox", hooks_dir() / "pending"
     todo: dict[str, dict] = {}
     for d in (pend, inbox):  # inbox last: a newer push replaces a postponed one
@@ -3776,36 +4042,48 @@ def hook_run() -> list[dict]:
             try:
                 job = json.loads(f.read_text())
                 if isinstance(job, dict) and APP_RE.match(str(job.get("app", ""))):
+                    old = todo.get(job["app"])
+                    if old and old.get("request") != job.get("request"):
+                        hook_status(job["app"], old.get("request"), state="superseded", superseded_by=job.get("request"))
                     todo[job["app"]] = job
-            except (OSError, json.JSONDecodeError):
+            except (OSError, ValueError):
                 pass
             finally:
                 f.unlink(missing_ok=True)
     out = []
     for app, job in todo.items():
+        rid = job.get("request") if REQ_RE.match(str(job.get("request") or "")) else None
+        hook_supersede(app, job)
         try:
             cfg = load_app(app, raw=True)
         except Fail:
             out.append({"app": app, "skipped": "Unknown app"})
+            hook_status(app, rid, state="skipped", reason="Unknown app")
             continue
         if trigger_of(cfg) != "webhook":
             out.append({"app": app, "skipped": "Webhook not active"})
+            hook_status(app, rid, state="skipped", reason="Webhook not active")
             continue
         stopped = load_state(app).get("stopped")
         if stopped:  # e.g. moved to another node: a push must not start the old copy again
             out.append({"app": app, "skipped": f"App is stopped ({stopped})"})
             audit("hook.skipped", app=app, reason=f"stopped: {stopped}")
+            hook_status(app, rid, state="skipped", reason=f"App is stopped ({stopped})")
             continue
-        if app_busy(app):  # a deploy is running: try again on the next watchdog run
+        if app_busy(app):  # a deploy is running: it hands this one on when it ends (hook_next), or the watchdog does
             pend.mkdir(parents=True, exist_ok=True)
             atomic_write(pend / f"{app}.json", json.dumps(job), 0o600)
             out.append({"app": app, "postponed": True})
+            hook_status(app, rid, state="waiting", note="Another deploy of the app is running; this one starts after it")
             continue
         ref = job.get("ref")
         jid = spawn_job("deploy", ["deploy", app] + (["--ref", ref] if ref else []),
-                        actor_=f"webhook:{(job.get('delivery') or job.get('source') or '')[:40]}")
+                        actor_=f"webhook:{(job.get('delivery') or job.get('source') or '')[:40]}",
+                        extra_env={"NODECTL_HOOK_REQUEST": rid} if rid else None)
         save_state(app, last_auto={"ref": ref, "at": now(), "via": "webhook", "job": jid})
+        hook_status(app, rid, state="running", job=jid)
         out.append({"app": app, "ref": ref, "job": jid})
+    hook_status_sweep()
     return out
 
 
@@ -3884,7 +4162,9 @@ def _hook_info(app: str, cfg: dict) -> dict:
                      "secret": f"only via one-time link: hook link {app}  (or nodusctl github connect)",
                      "deliveries": hook_deliveries(app),
                      "github_settings": f"https://github.com/{m.group(1)}/settings/hooks" if m else None,
-                     "other_ci": "POST with header Authorization: Bearer <secret>, optional JSON {\"ref\": \"<sha>\"}"})
+                     "other_ci": "POST with header Authorization: Bearer <secret>, optional JSON {\"ref\": \"<sha>\"}; "
+                                 "the answer's request id: GET <url>/requests/<request> with the same header shows "
+                                 "queued, waiting, running, done or failed"})
     return info
 
 
@@ -5700,7 +5980,7 @@ def start_job(name: str, argv: list[str]) -> int:
     return emit("job.started", {"job": jid, "command": name, "check": f"job status {jid}", "wait": f"job wait {jid}"})
 
 
-def spawn_job(name: str, argv: list[str], actor_: str | None = None) -> str:
+def spawn_job(name: str, argv: list[str], actor_: str | None = None, extra_env: dict | None = None) -> str:
     jid = _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3)
     d = jobs_dir()
     args = [a for a in argv if a != "--async"]
@@ -5716,7 +5996,8 @@ def spawn_job(name: str, argv: list[str], actor_: str | None = None) -> str:
     with open(d / f"{jid}.out", "wb") as out, open(d / f"{jid}.log", "wb") as log:
         proc = subprocess.Popen([sys.executable, os.path.abspath(__file__), *args], stdout=out, stderr=log,
                                 stdin=stdin, start_new_session=True,
-                                env={**os.environ, "NODECTL_JOB_ID": jid, "NODECTL_ACTOR": actor_ or actor()})
+                                env={**os.environ, "NODECTL_JOB_ID": jid, "NODECTL_ACTOR": actor_ or actor(),
+                                     **(extra_env or {})})
     if stdin is not subprocess.DEVNULL:
         stdin.close()
     atomic_write(d / f"{jid}.json", json.dumps({"id": jid, "command": name, "args": args, "pid": proc.pid,

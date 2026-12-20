@@ -70,8 +70,8 @@ Diese laufen auf deinem Rechner. Root-Schritte (`node init`, `node update`, `nod
 | `node update <name>` | Root-Schritt: `nodectl`, den Guide und die Hinweise für Agenten aktualisieren | `--ssh-banner`, `--no-ssh-banner`, `--root-user` | nein |
 | `node migrate <name> <schritt>` | Root-Schritt: von Easypanel umziehen; Schritte `inventory`, `export`, `resume`, `uninstall`, `import` | die Flags des Schritts, `--async`; `export` und `uninstall` brauchen `--confirm easypanel` | ja |
 | `node job <name> <job-id>` | Stand eines Root-Schritts, der mit `--async` gestartet wurde | `--wait 150` | nein |
-| `github connect <knoten> <app>` | Auto-Deploy mit deinem lokalen `gh`: trägt Lese-Schlüssel und Webhook ein; das Secret geht direkt an GitHub | `--repo owner/name`, `--poll-only`, `--poll N`, `--replace-url <alte URL>` | nein |
-| `github-key <knoten> <app>` | Auto-Deploy über eine GitHub Action statt eines Webhooks: Deploy-Schlüssel und Repository-Secrets | `--repo owner/name` | nein |
+| `github connect <knoten> <app>` | Auto-Deploy mit deinem lokalen `gh`: trägt Lese-Schlüssel und Webhook ein; das Secret geht direkt an GitHub. Mit `--action` deployt die Nodus Action nach deinen Tests: Deploy-URL und Token gehen statt eines Webhooks ins Repository | `--repo owner/name`, `--action`, `--poll-only`, `--poll N`, `--replace-url <alte URL>` | nein |
+| `github-key <knoten> <app>` | Auto-Deploy über eine GitHub Action per SSH: Deploy-Schlüssel und Repository-Secrets | `--repo owner/name` | nein |
 | `env copy <knoten>/<app>/<KEY> <knoten>/<app>[/<NEW_KEY>]` | Einen Wert in eine andere App kopieren, auch auf einem anderen Knoten, ohne ihn zu zeigen | `--template '…{url}…'`, `--force` | nein |
 | `app move <app> --from <knoten> --to <knoten>` | Eine App mit Daten, Backups, DNS-Einträgen und Webhook umziehen; die Quelle wird gestoppt, nicht gelöscht | `--force`, `--keep-source-running`, `--no-presync`, `--no-dns`, `--dns-wait 300`, `--handoff 30` | nein, stoppt aber die Quelle |
 | `<knoten> backup ls <app>` | Snapshots, auch die älteren auf Knoten, auf denen die App vorher lief (`data.older`) | | nein |

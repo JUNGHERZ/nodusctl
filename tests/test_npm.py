@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -17,6 +18,7 @@ EXPECTED = {
     "LICENSE", "NOTICE", "README.md", "VERSION", "package.json", "bin/nodusctl.js", "nodusctl",
     "node/nodectl", "node/init.sh", "node/migrate-easypanel",
     "mcp/nodectl_mcp.py", "mcp/install-mcp.sh", "mcp/install-local.sh", "mcp/Dockerfile", "github/deploy.yml",
+    "github/nodus-deploy.yml",
 } | {f"skills/nodus/{p.name}" for p in (REPO / "skills" / "nodus").glob("*.md")}
 EXECUTABLE = {"bin/nodusctl.js", "nodusctl", "node/nodectl", "node/init.sh", "node/migrate-easypanel",
               "mcp/nodectl_mcp.py", "mcp/install-mcp.sh", "mcp/install-local.sh"}
@@ -46,6 +48,15 @@ class Package(unittest.TestCase):
             with self.subTest(file=f):
                 mode = (self.pkg / f).stat().st_mode & 0o777
                 self.assertEqual(mode, 0o755 if f in EXECUTABLE else 0o644)
+
+    def test_client_finds_its_files(self):
+        """Every file the client takes from next to itself (HERE / ...) is in the package."""
+        src = (REPO / "nodusctl").read_text(encoding="utf-8")
+        paths = {"/".join(re.findall(r'"([^"]+)"', m)) for m in re.findall(r'HERE((?:\s*/\s*"[^"]+")+)', src)}
+        self.assertIn("github/nodus-deploy.yml", paths)
+        for p in sorted(paths):
+            with self.subTest(path=p):
+                self.assertTrue((self.pkg / p).exists(), f"{p} is not in the package")
 
     def test_metadata(self):
         version = (REPO / "VERSION").read_text(encoding="utf-8").strip()

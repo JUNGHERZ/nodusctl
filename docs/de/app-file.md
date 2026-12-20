@@ -137,6 +137,8 @@ Ein Block je Port, der kein HTTP spricht. Portbereiche, öffentliche Ports und e
 | `[deploy] trigger` | Text | `manual`, `webhook` oder `poll` | `manual` |
 | `[deploy] poll_minutes` | Zahl | wie oft der Knoten den Branch prüft, 0 bis 1440; `0` = aus | 15 bei `webhook`, 2 bei `poll` |
 | `[deploy] keep_images` | Zahl | Images, die für `rollback` bleiben | `5` |
+| `[deploy] health_timeout` | Zahl | Sekunden, die der Knoten nach einem Deploy wartet, bis der neue Container stabil läuft, 0 bis 3600; `0` = keine Prüfung | `120` |
+| `[deploy] rollback` | Boolean | die Version davor wieder starten, wenn die neue nicht hochkommt | `true` |
 | `[deploy] ref_env` | Boolean oder Tabelle | setzt `GIT_SHA` und `DEPLOY_TIMESTAMP` im Container; andere Namen mit `{ ref = "APP_VERSION", time = "BUILT_AT" }` | aus |
 | `[hooks] pre_deploy` | Text oder Liste | läuft in einem kurzlebigen Container aus dem neuen Image, bevor es live geht | — |
 | `[hooks] post_deploy` | Text oder Liste | läuft nach dem Start im neuen Container | — |

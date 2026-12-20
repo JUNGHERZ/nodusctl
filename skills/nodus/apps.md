@@ -113,15 +113,31 @@ The default is the **webhook with polling as a safety net**:
   Polling only, without a webhook: `hook enable <app> --poll-only` (default every 2 min; needs only the read key).
 - Failed build: the old version keeps running, and the same commit isn't retried endlessly (next push or
   `deploy <app>`). A deploy is already running: the webhook waits and runs afterwards.
-- Other CI: `POST <url>` with `Authorization: Bearer <secret>`, optional JSON `{"ref": "<sha>"}`.
-- Alternative with tests before the deploy: GitHub Action (`nodusctl github-key <node> <app> --repo owner/name` +
-  `github/deploy.yml`); on the node, the key may only trigger `deploy <app>`.
+- After a deploy, a dockerfile or image app has to come up (health check, `[deploy] health_timeout`, 120 s). If it
+  doesn't, the version before starts again and the deploy fails with `ROLLED_BACK` (`data.rolled_back_to`). The
+  rollback doesn't undo a `pre_deploy` migration: if the old version can't run on the migrated database, set
+  `[deploy] rollback = false`. `HEALTH_PENDING`: the health check still said starting, nothing was rolled back.
+- **Deploy only after the tests: the Nodus Action.** Recommend it when the repo has tests.
+  `nodusctl github connect <node> <app> --action` registers the read key, turns on auto-deploy without polling,
+  stores the variable `NODUS_DEPLOY_URL` and the secret `NODUS_DEPLOY_TOKEN` in the repo (the token goes node →
+  nodusctl → gh, never into the chat) and turns off a webhook to the same URL. Then copy the template named in
+  `workflow_template` (`github/nodus-deploy.yml`) to `.github/workflows/deploy.yml`, put the tests into its `test`
+  job, and push. The run waits for the deploy and fails with its error code; `superseded` (a newer push took over)
+  is no failure.
+- Other CI: `POST <url>` with `Authorization: Bearer <secret>`, optional JSON `{"ref": "<sha>"}` → `202` with
+  `request`; `GET <url>/requests/<request>` with the same token → `state`: queued, waiting, running, done, failed,
+  superseded, skipped (kept 7 days).
+- Over SSH instead, when the node takes no requests from GitHub: an Action with
+  `nodusctl github-key <node> <app> --repo owner/name` + `github/deploy.yml`; on the node, the key may only trigger
+  `deploy <app>`.
 
 App file entries for this (on the node, never from the repo):
 ```toml
 [deploy]
 trigger = "webhook"     # or "poll" or "manual" (default)
 poll_minutes = 15       # safety net under the webhook; 0 = off
+health_timeout = 120    # seconds until the new container has to run steadily; 0 = no check
+rollback = true         # start the version before again if the new one doesn't come up
 ```
 
 ## App file in the repo (`nodectl.toml`)

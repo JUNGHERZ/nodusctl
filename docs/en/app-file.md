@@ -137,6 +137,8 @@ One block per port that is not HTTP. Ranges, public ports and allowlists: [Domai
 | `[deploy] trigger` | string | `manual`, `webhook` or `poll` | `manual` |
 | `[deploy] poll_minutes` | integer | how often the node checks the branch, 0 to 1440; `0` = off | 15 with `webhook`, 2 with `poll` |
 | `[deploy] keep_images` | integer | images kept for `rollback` | `5` |
+| `[deploy] health_timeout` | integer | seconds the node waits after a deploy until the new container runs steadily, 0 to 3600; `0` = no check | `120` |
+| `[deploy] rollback` | boolean | start the version before again if the new one doesn't come up | `true` |
 | `[deploy] ref_env` | boolean or table | sets `GIT_SHA` and `DEPLOY_TIMESTAMP` in the container; other names with `{ ref = "APP_VERSION", time = "BUILT_AT" }` | off |
 | `[hooks] pre_deploy` | string or list | runs in a one-off container from the new image before it goes live | — |
 | `[hooks] post_deploy` | string or list | runs in the new container after the start | — |

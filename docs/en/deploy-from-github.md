@@ -1,6 +1,6 @@
 # Deploy from GitHub
 
-A `dockerfile` or `compose` app gets its code from a GitHub repository. This page shows what a deploy does, how to follow it and roll it back, and three ways to deploy on every push: `github connect`, a webhook set up by hand, or a GitHub Action.
+A `dockerfile` or `compose` app gets its code from a GitHub repository. This page shows what a deploy does, how to follow it and roll it back, and the ways to deploy on every push: a webhook with `github connect`, the Nodus Action after your tests, a webhook set up by hand, or an Action over SSH.
 
 ## Public and private repositories
 
@@ -32,6 +32,7 @@ Without the key, a deploy stops with `GIT_FAILED` and points to `repokey`. `gith
 6. It starts the new container. If that fails: `APPLY_FAILED`, and `logs` shows why.
 7. It runs `[hooks] post_deploy`. A failure here is a warning: the new version runs.
 8. It removes old images beyond `[deploy] keep_images`.
+9. It waits until the new container runs steadily. If it doesn't, the version before starts again: see [Health check and rollback](#health-check-and-rollback).
 
 A `compose` app is built by Compose itself, with `docker compose up --build`. Hooks run only when the version changes, that is a new commit or image, or the first start; `--skip-hooks` leaves them out.
 
@@ -64,6 +65,27 @@ nodusctl web-1 rollback shop --to 3f2a9c1e   # the image of an earlier commit
 
 `rollback` starts an earlier image again, without a build and without hooks. It works for `dockerfile` and `image` apps. `app show` lists the last 20 versions under `state.history`; the node keeps the images of the last `keep_images` of them. If an image is gone, `deploy shop --ref <commit>` builds it again. The image stays pinned until the next `deploy`. Over MCP, `app_run` with `action="rollback"`, and `ref` for an earlier commit.
 
+## Health check and rollback
+
+After a deploy of a `dockerfile` or `image` app, the node waits until the new container runs steadily: until its health check says `healthy`, or, for an image without a `HEALTHCHECK`, until it has run for 10 seconds without a restart. It waits up to `[deploy] health_timeout` seconds, 120 by default.
+
+If the container exits, restarts twice or turns `unhealthy`, the node starts the version before again, without a build and without hooks. The deploy then fails with `ROLLED_BACK`, and `data` names both versions:
+
+```json
+{"ok": false, "command": "deploy", "node": "web-1",
+ "error": {"code": "ROLLED_BACK",
+           "message": "The new version 3f2a9c1e7b4d did not come up: nc-shop does not start (status exited, 0 restarts). The version before, 9b8a7c6d5e4f, runs again.",
+           "hint": "nodectl logs shop shows why; the next deploy replaces the version before"},
+ "data": {"rolled_back_to": {"ref": "9b8a7c6d5e4f…", "image": "nodectl/shop:9b8a7c6d5e4f"},
+          "failed_version": {"ref": "3f2a9c1e7b4d…", "image": "nodectl/shop:3f2a9c1e7b4d"}}}
+```
+
+Without a version to go back to, the deploy fails with `NOT_RUNNING` and nothing is rolled back: on the first deploy, for an `image` app whose tag stays the same, such as `:latest`, and for a `dockerfile` app whose image is gone beyond `keep_images`. `[deploy] rollback = false` turns the rollback off; `rollback shop` then goes back by hand.
+
+If the health check still says `starting` when the time is up, the deploy counts as done, with the warning `HEALTH_PENDING`. `health_timeout = 0` turns the check off. `compose` and `database` apps are not checked.
+
+The rollback doesn't undo what `pre_deploy` changed, such as a database migration. If the version before can't run on the migrated database, set `rollback = false` and fix forward with a new deploy.
+
 ## Deploy on every push with `github connect`
 
 With the GitHub CLI `gh` installed and signed in on your computer, one command sets up auto-deploy:
@@ -82,6 +104,51 @@ The webhook lives on the app's own domain: `https://shop.example.com/.well-known
 
 As a safety net, the node also checks the branch every 15 minutes and deploys a commit that no webhook brought. `--poll 5` changes the minutes, `--poll 0` turns the check off. With `--poll-only`, there is no webhook, and the node checks every 2 minutes.
 
+## Deploy after your tests with the Nodus Action
+
+A webhook deploys every push at once, also one whose tests fail. The Nodus Action deploys from your workflow instead, after the jobs it waits for, and shows the result in the run. One command sets it up:
+
+```bash
+nodusctl github connect web-1 shop --action
+```
+
+1. It registers the node's read key at GitHub, as above.
+2. It turns on auto-deploy on the node without the check of the branch, so that only commits that passed the workflow go live. `--poll 15` keeps the check.
+3. It stores the deploy URL as the variable `NODUS_DEPLOY_URL` and the token as the secret `NODUS_DEPLOY_TOKEN` in the repository. The token goes from the node to GitHub without being shown.
+4. It turns off a webhook at GitHub that points to the same URL, so that no push deploys before the tests.
+
+Then copy the template `github/nodus-deploy.yml` to `.github/workflows/deploy.yml` in the repository; `workflow_template` in the answer gives its path. Put your tests into its `test` job, and push. The deploy job:
+
+```yaml
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - id: deploy
+        uses: JUNGHERZ/nodusctl/deploy@v1.0.0
+        with:
+          url: ${{ vars.NODUS_DEPLOY_URL }}
+          token: ${{ secrets.NODUS_DEPLOY_TOKEN }}
+```
+
+The Action sends the commit of the run to the node and waits for the deploy and its health check. Its log shows each step: queued, waiting for a running deploy, deploying, done. If the deploy fails, the step fails with the error code and its hint; after a rollback, it names the version that runs again. The run's summary shows the commit, the image and the URL, and with `environment`, GitHub lists the deploy with its URL under the repository's environments.
+
+A newer push replaces a deploy that hasn't started yet. That run ends as `superseded`, without an error, and the newer run reports the deploy.
+
+| Input | Default | Meaning |
+|---|---|---|
+| `url` | — | the deploy URL, `vars.NODUS_DEPLOY_URL` |
+| `token` | — | the token, `secrets.NODUS_DEPLOY_TOKEN` |
+| `ref` | the commit of the run | the commit, branch or tag to deploy |
+| `wait` | `true` | `false`: the step ends once the node took the deploy |
+| `timeout` | `900` | seconds to wait for the result |
+| `interval` | `5` | seconds between two questions for the state |
+
+Outputs: `state`, `request`, `job`, `ref`, `image`, `url` and `urls`, a JSON list. The Action needs nothing on the runner; it runs on the Node.js that GitHub brings. The node has to take HTTPS requests from GitHub.
+
 ## Without the GitHub CLI
 
 1. For a private repository, add the key from `repokey` at GitHub, as above.
@@ -94,6 +161,8 @@ As a safety net, the node also checks the branch every 15 minutes and deploys a 
    nodusctl web-1 hook link shop
    ```
    The link shows the payload URL, the content type `application/json`, the secret and the event. They enter these at GitHub under **Settings → Webhooks**.
+
+For the Nodus Action, turn on auto-deploy with `hook enable shop --poll 0`, and enter the URL and the secret from the link in the repository as the variable `NODUS_DEPLOY_URL` and the secret `NODUS_DEPLOY_TOKEN`, instead of a webhook.
 
 Over MCP, `github_deploy` and then `app_webhook` with `op="enable"` and `op="link"`.
 
@@ -111,11 +180,44 @@ Over MCP, `github_deploy` and then `app_webhook` with `op="enable"` and `op="lin
 - **Stopped stays stopped.** A push doesn't start an app that was stopped on purpose.
 - **No loops.** A commit whose deploy failed isn't tried again by the check; the next commit is.
 - **Polling starts after the first deploy.** The check only watches apps that have run once.
-- **Other CI.** Any system can send a POST to the URL with `Authorization: Bearer <secret>` and an optional JSON body `{"ref": "<sha>"}`.
+- **Other CI.** Any system can start a deploy and follow it, as the next section shows.
 
-## With a GitHub Action
+## From another CI
 
-If the node shouldn't take webhooks, a GitHub Action can deploy over SSH:
+Any CI can do what the Nodus Action does. A POST to the deploy URL with `Authorization: Bearer <secret>` starts a deploy, of the commit in the optional JSON body `{"ref": "<sha>"}` or of the head of the branch. The answer, `202`, names a `request`, and `GET <URL>/requests/<request>` with the same token answers with its state:
+
+```bash
+curl -sS -X POST -H "Authorization: Bearer $NODUS_DEPLOY_TOKEN" -H "Content-Type: application/json" \
+  -d '{"ref": "3f2a9c1e7b4d5a6f8e9d0c1b2a3f4e5d6c7b8a90"}' "$NODUS_DEPLOY_URL"
+curl -sS -H "Authorization: Bearer $NODUS_DEPLOY_TOKEN" "$NODUS_DEPLOY_URL/requests/5f0c2a9e1b7d4c36"
+```
+
+```json
+{"ok": true, "accepted": true, "app": "shop", "ref": "3f2a9c1e7b4d5a6f8e9d0c1b2a3f4e5d6c7b8a90", "request": "5f0c2a9e1b7d4c36", "note": "…"}
+```
+
+```json
+{"ok": true, "app": "shop", "request": "5f0c2a9e1b7d4c36", "state": "done", "ref": "3f2a9c1e7b4d5a6f8e9d0c1b2a3f4e5d6c7b8a90",
+ "job": "20261220-101500-a1b2c3",
+ "result": {"ref": "3f2a9c1e7b4d5a6f8e9d0c1b2a3f4e5d6c7b8a90", "image": "nodectl/shop:3f2a9c1e7b4d", "urls": ["https://shop.example.com"]},
+ "warnings": []}
+```
+
+| `state` | Meaning |
+|---|---|
+| `queued` | the node took the request |
+| `waiting` | another deploy of the app is running; this one starts after it |
+| `running` | the deploy runs as `job` |
+| `done` | finished; `result` holds the commit, the image and the URLs |
+| `failed` | `error` holds code, message and hint; after a rollback, `rolled_back_to` names the version that runs |
+| `superseded` | a newer request replaced this one before it started; `superseded_by` names it |
+| `skipped` | the node didn't start it; `reason` says why, for example a stopped app |
+
+An unknown request answers `404`, a wrong token `401`. The node keeps the states for 7 days.
+
+## With an Action over SSH
+
+If the node shouldn't take requests from GitHub at all, an Action can deploy over SSH instead:
 
 1. Create a deploy key for the Action:
    ```bash

@@ -52,7 +52,7 @@
     <div class="cards">
       <div class="card"><h3>Für Agenten gebaut</h3><p>Jede Antwort ist JSON mit Fehlercode und Hinweis. Ein Skill bringt deinem Agenten die Abläufe bei; lange Schritte laufen als Jobs und melden sich zurück.</p></div>
       <div class="card"><h3>Geheimnisse bleiben aus dem Chat</h3><p>Werte kommen über Einmal-Links und erscheinen nur als Fingerabdrücke. Alles Destruktive braucht eine Vorschau und dein Ja.</p></div>
-      <div class="card"><h3>Push to Deploy</h3><p>Ein GitHub-Webhook deployt jeden Push, mit einem Nachschauen alle 15 Minuten als Netz, oder eine GitHub Action startet den Deploy. Ein Befehl rollt auf ein früheres Image zurück.</p></div>
+      <div class="card"><h3>Push to Deploy</h3><p>Ein GitHub-Webhook deployt jeden Push, mit einem Nachschauen alle 15 Minuten als Netz, oder die Nodus Action deployt nach deinen Tests und zeigt das Ergebnis im Lauf. Kommt eine neue Version nicht hoch, startet die vorige von selbst wieder.</p></div>
       <div class="card"><h3>Umzug in einem Schritt</h3><p>Zieh eine App samt Daten auf einen anderen Knoten. Ihre Backups, ihre DNS-Einträge beim Anbieter und ihr Webhook ziehen mit.</p></div>
       <div class="card"><h3>Der ganze Stack</h3><p>Traefik mit SSL und Umleitungen, DNS bei LuaDNS und OVH, restic nach S3, SFTP oder in einen Garage-Bucket je Knoten, Datenbank-Dumps, Firewall-Freigaben.</p></div>
       <div class="card"><h3>Überwachung ohne Panel</h3><p>Metriken mit Verlauf und ein Watchdog auf jedem Knoten, dazu eine Statusadresse für Uptime Kuma, UptimeRobot oder Prometheus.</p></div>
@@ -104,7 +104,7 @@ Und kommst du per SSH als root drauf?</pre>
       <ol class="steps">
         <li><span class="steps__n">1</span><div><strong>Sag, was du willst.</strong> <span class="muted">Tipp es oder diktier es: „Bring den Shop auf shop.example.com.“</span></div></li>
         <li><span class="steps__n">2</span><div><strong>Der Agent schreibt die App-Datei.</strong> <span class="muted">Ports, Volumes, Domains und die Env-Schlüssel, die sie braucht – geprüft wie Code.</span></div></li>
-        <li><span class="steps__n">3</span><div><strong>Push, und es ist live.</strong> <span class="muted">Ein Webhook oder eine GitHub Action deployt jeden Push. Schlägt ein Pre-Deploy-Hook fehl, läuft die alte Version weiter; ein Befehl rollt zurück.</span></div></li>
+        <li><span class="steps__n">3</span><div><strong>Push, und es ist live.</strong> <span class="muted">Ein Webhook deployt jeden Push, oder die Nodus Action nach deinen Tests. Kommt die neue Version nicht hoch, läuft die vorige wieder – von selbst.</span></div></li>
         <li><span class="steps__n">4</span><div><strong>Die Produktion antwortet.</strong> <span class="muted">Logs, Fehler und Metriken kommen in dieselbe Session – ohne einen einzigen Env-Wert.</span></div></li>
       </ol>
     </div>
@@ -126,9 +126,11 @@ Und kommst du per SSH als root drauf?</pre>
 <span class="nds-term__prompt">$</span> nodusctl github connect web-1 shop
 <span class="nds-term__muted">→ ein Deploy-Key ohne Schreibrecht und ein
   Webhook bei GitHub; jeder Push auf den
-  Branch der App geht live</span></pre>
+  Branch der App geht live</span>
+<span class="nds-term__muted"># oder erst nach deinen Tests, aus dem Workflow</span>
+<span class="nds-term__prompt">$</span> nodusctl github connect web-1 shop --action</pre>
       </div>
-      <p class="note">Das Geheimnis des Webhooks geht vom Knoten zu GitHub, ohne angezeigt zu werden, und die Werte in deiner <code>.env</code> gehen nie durch das Modell.</p>
+      <p class="note">Das Geheimnis geht vom Knoten zu GitHub, ohne angezeigt zu werden, und die Werte in deiner <code>.env</code> gehen nie durch das Modell.</p>
     </div>
   </div>
 </section>
@@ -176,7 +178,7 @@ Und kommst du per SSH als root drauf?</pre>
           <tr><th scope="row">Bedienung</th><td>Ein Web-Panel, MCP aufgesetzt</td><td class="cmp__us">Zuerst dein Agent, die Kommandozeile als Rückfall</td></tr>
           <tr><th scope="row">Geheimnisse</th><td>Ein API-Token in der Hand des Agenten</td><td class="cmp__us">Einmal-Links, nur Fingerabdrücke</td></tr>
           <tr><th scope="row">Umzug einer App</th><td>Coolify und Dokploy ziehen Apps samt Volumes um; DNS und Backups von Hand</td><td class="cmp__us">Ein Schritt: Daten, Backups, DNS-Einträge beim Anbieter und der Webhook ziehen mit</td></tr>
-          <tr><th scope="row">Deploys</th><td>Webhooks und CI aus dem Panel</td><td class="cmp__us">Webhook mit Nachschauen als Netz, GitHub Action, Rollback</td></tr>
+          <tr><th scope="row">Deploys</th><td>Webhooks und CI aus dem Panel</td><td class="cmp__us">Webhook mit Nachschauen als Netz, Nodus Action nach deinen Tests, automatischer Rollback</td></tr>
           <tr><th scope="row">Überwachung</th><td>Dashboards im Panel</td><td class="cmp__us">Eine Statusadresse für Uptime Kuma und Co. sowie Prometheus</td></tr>
           <tr><th scope="row">Dein Aufwand</th><td>Das Panel betreiben und absichern</td><td class="cmp__us">Nichts außer den Knoten</td></tr>
           <tr><th scope="row">Vibe-Coding</th><td>MCP-Zugang</td><td class="cmp__us">Skill, MCP sowie Logs und Metriken zurück in der Session</td></tr>

@@ -12,10 +12,11 @@ commands to nodectl on the nodes via SSH (`nctl` is an alias).
   nodusctl node update <name> [--ssh-banner | --no-ssh-banner]                   update nodectl, the guide and agent hints (root)
   nodusctl node migrate <name> inventory|export|resume|uninstall|import [flags] [--async]   Easypanel → nodectl (as root)
   nodusctl node job <name> <job-id> [--wait 150]                                 status of an --async root step (init/migrate)
-  nodusctl github connect <name> <app> [--repo owner/name] [--poll-only] [--poll N] [--replace-url <old webhook URL>]
-                                                                             set up auto-deploy via webhook with the local gh
-                                                                             (read key + webhook; the secret is piped to GitHub)
-  nodusctl github-key <name> <app> [--repo owner/name]                           auto-deploy via GitHub Action (alternative;
+  nodusctl github connect <name> <app> [--repo owner/name] [--action | --poll-only] [--poll N] [--replace-url <old URL>]
+                                                                             set up auto-deploy with the local gh: read key +
+                                                                             webhook, or with --action URL + token for the Nodus
+                                                                             Action (github/nodus-deploy.yml); secret piped to GitHub
+  nodusctl github-key <name> <app> [--repo owner/name]                           auto-deploy via a workflow over SSH (alternative;
                                                                              the branch is set in the workflow, github/deploy.yml)
   nodusctl env copy <node>/<app>/<KEY> <node>/<app>[/<NEW_KEY>] [--template '…{url}…'] [--force]
                                                                              copy a value between nodes without showing it
@@ -835,12 +836,14 @@ def gh(args: list[str], stdin: str | None = None) -> subprocess.CompletedProcess
 
 def github_connect(argv: list[str]) -> int:
     """Read key + webhook in one go with the local `gh` (must be installed and logged in on this machine).
-    The webhook secret goes node → this process → GitHub and is never printed."""
+    With --action: no webhook; the Nodus Action in the repository's workflow deploys, after the tests. The secret
+    goes node → this process → GitHub and is never printed."""
     import time
-    pos, opts = flags([a for a in argv if a not in ("--poll-only",)])
-    if len(pos) < 2:
-        return err("github.connect", "USAGE", "nodusctl github connect <node> <app> [--repo owner/name] [--poll-only] [--poll N] "
-                   "[--replace-url <old webhook URL>]", exit_code=2)
+    pos, opts = flags([a for a in argv if a not in ("--poll-only", "--action")])
+    action, poll_only = "--action" in argv, "--poll-only" in argv
+    if len(pos) < 2 or (action and poll_only):
+        return err("github.connect", "USAGE", "nodusctl github connect <node> <app> [--repo owner/name] "
+                   "[--action | --poll-only] [--poll N] [--replace-url <old webhook URL>]", exit_code=2)
     name, app = pos[0], pos[1]
     cfg = load()
     if name not in cfg["nodes"]:
@@ -888,15 +891,18 @@ def github_connect(argv: list[str]) -> int:
         if add.returncode != 0:
             return err("github.connect", "GH_FAILED", f"Read key not registered: {add.stderr.strip()[:300]}")
         steps.append("Read key registered (without write access)")
-    # 2. auto-deploy on the node
-    en = ["hook", "enable", app] + (["--poll-only"] if "--poll-only" in argv else []) + \
-         (["--poll", opts["poll"]] if opts.get("poll") else [])
+    # 2. auto-deploy on the node; with the Action no polling unless asked for: only tested commits go live
+    poll = opts.get("poll") or ("0" if action else None)
+    en = ["hook", "enable", app] + (["--poll-only"] if poll_only else []) + (["--poll", poll] if poll else [])
     code, he = forward(node, en, subprocess.DEVNULL)
     if code != 0:
         return out(he, code)
-    steps.append("Auto-deploy enabled on the node" + (" (polling only)" if "--poll-only" in argv else ""))
+    steps.append("Auto-deploy enabled on the node" + (" (polling only)" if poll_only else "") +
+                 (" (no polling: only the Action deploys)" if action and poll == "0" else ""))
     hook_id = None
-    if "--poll-only" not in argv:
+    if action:
+        return github_action(name, node, app, repo, steps)
+    if not poll_only:
         # 3. webhook at GitHub; the secret only travels node → here → gh (stdin)
         code, sec = forward(node, ["hook", "secret", app, "--reveal", "--confirm", app], subprocess.DEVNULL)
         if code != 0:
@@ -943,6 +949,49 @@ def github_connect(argv: list[str]) -> int:
         "poll_minutes": d.get("poll_minutes"), "webhook_url": d.get("url"), "webhook_id": hook_id,
         "secret_fingerprint": d.get("secret_fingerprint"), "ping": ping,
         "next": [f"Push to {d.get('branch', 'main')} → deploy starts; status: nodusctl {name} hook show {app}"]},
+        "warnings": warnings})
+
+
+def github_action(name: str, node: dict, app: str, repo: str, steps: list[str]) -> int:
+    """Deploy URL and token for the Nodus Action: the variable NODUS_DEPLOY_URL and the secret NODUS_DEPLOY_TOKEN
+    in the repository. A webhook at GitHub for the same URL is turned off, so that only the Action deploys."""
+    warnings = []
+    code, sec = forward(node, ["hook", "secret", app, "--reveal", "--confirm", app], subprocess.DEVNULL)
+    if code != 0:
+        return out(sec, code)
+    url, secret = sec["data"]["url"], sec["data"]["secret"]
+    r = gh(["secret", "set", "NODUS_DEPLOY_TOKEN", "-R", repo], secret)
+    del secret
+    if r.returncode != 0:
+        return err("github.connect", "GH_FAILED", f"Secret NODUS_DEPLOY_TOKEN not stored: {r.stderr.strip()[:300]}",
+                   "Requires admin permissions on the repo")
+    steps.append("Secret NODUS_DEPLOY_TOKEN stored in the repository")
+    r = gh(["variable", "set", "NODUS_DEPLOY_URL", "-R", repo, "--body", url])
+    if r.returncode != 0:
+        return err("github.connect", "GH_FAILED", f"Variable NODUS_DEPLOY_URL not stored: {r.stderr.strip()[:300]}",
+                   f"Set it by hand to {url}, or write the URL into the workflow")
+    steps.append(f"Variable NODUS_DEPLOY_URL stored ({url})")
+    hooks = gh(["api", f"repos/{repo}/hooks", "--paginate"])
+    try:
+        urls = {url} | ({sec["data"]["node_url"]} if sec["data"].get("node_url") else set())
+        old = [h for h in json.loads(hooks.stdout or "[]") if (h.get("config") or {}).get("url") in urls and h.get("active")] \
+            if hooks.returncode == 0 else []
+    except json.JSONDecodeError:
+        old = []
+    for h in old:
+        r = gh(["api", "-X", "PATCH", f"repos/{repo}/hooks/{h['id']}", "--input", "-"], json.dumps({"active": False}))
+        if r.returncode == 0:
+            steps.append(f"Webhook {h['id']} at GitHub turned off: the Action deploys now (delete it in the repository settings)")
+        else:
+            warnings.append({"code": "WEBHOOK_STILL_ACTIVE", "message": f"Webhook {h['id']} still deploys every push, before the tests",
+                             "hint": f"Turn it off at https://github.com/{repo}/settings/hooks"})
+    return out({"ok": True, "command": "github.connect", "data": {
+        "node": name, "app": app, "repo": repo, "steps": steps, "deploy_url": url,
+        "secrets_set": ["NODUS_DEPLOY_TOKEN"], "variables_set": ["NODUS_DEPLOY_URL"],
+        "workflow_template": str(HERE / "github" / "nodus-deploy.yml"),
+        "next": ["Copy the template to .github/workflows/deploy.yml in the repository, let the deploy job wait for "
+                 "your tests (needs), and push",
+                 f"Each run shows the deploy's result; on the node: nodusctl {name} hook show {app}"]},
         "warnings": warnings})
 
 

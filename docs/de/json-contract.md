@@ -25,7 +25,7 @@ Jeder Befehl von Nodus antwortet mit einem JSON-Objekt, und jeder Fehler trägt 
 | `warnings` | eine Liste, oft leer; jede Warnung hat `code` und `message`, manche `hint` oder Felder wie `app` |
 | `error` | nur, wenn `ok` gleich `false` ist: `code`, `message` und, wo es einen Rat gibt, `hint` |
 
-Ein gescheiterter Aufruf hat `error` statt `data` und `warnings`. Ein paar Antworten behalten mehr, weil ein Teil der Arbeit getan ist: `backup run`, wenn Apps scheiterten (`BACKUP_PARTIAL`, `BACKUP_FAILED`), `nodusctl app move` (`MOVE_FAILED`) und `nodusctl <knoten> backup restore --from-node` behalten `data` neben `error`, und der Root-Schritt `node init` ergänzt `steps_done`.
+Ein gescheiterter Aufruf hat `error` statt `data` und `warnings`. Ein paar Antworten behalten mehr, weil ein Teil der Arbeit getan ist: `backup run`, wenn Apps scheiterten (`BACKUP_PARTIAL`, `BACKUP_FAILED`), `nodusctl app move` (`MOVE_FAILED`), `nodusctl <knoten> backup restore --from-node` und `deploy` nach einem Rollback (`ROLLED_BACK`) behalten `data` neben `error`, und der Root-Schritt `node init` ergänzt `steps_done`.
 
 Meldungen und Hinweise sind auf Englisch, damit Agenten sie überall gleich lesen. Richte dich nach dem Code; der Wortlaut von `message` und `hint` kann sich ändern.
 
@@ -138,7 +138,9 @@ Von Hand rufst du sie nicht auf: `nodusctl app move`, `nodusctl <knoten> backup 
 |---|---|---|
 | `DOCKER_UNAVAILABLE` | Docker ist nicht installiert. | `nodusctl node init <knoten>`. |
 | `DOCKER_FAILED` | Ein Docker-Befehl schlug fehl; `message` enthält seine Ausgabe. | Die Ausgabe lesen; `doctor`. |
-| `NOT_RUNNING` | Der Container startet nicht oder läuft nicht stabil, oder `app exec` findet keinen laufenden Container. | `logs <app>`; bei `app exec` startet `--oneoff` einen einmaligen Container. |
+| `NOT_RUNNING` | Der Container startet nicht oder läuft nicht stabil, auch nach einem Deploy ohne Version, zu der er zurückkann, oder `app exec` findet keinen laufenden Container. | `logs <app>`; bei `app exec` startet `--oneoff` einen einmaligen Container. |
+| `ROLLED_BACK` | Nach einem Deploy kam die neue Version nicht hoch; die Version davor läuft wieder. `data` nennt beide. | `logs <app>` zeigt, warum; den Fehler beheben und neu deployen. |
+| `JOB_LOST` | Nur im Stand eines Deploy-Auftrags: Der Deploy-Job endete ohne Antwort, etwa bei einem Neustart des Knotens. | `job status <job>`; neu deployen. |
 | `BUILD_FAILED` | `docker build` schlug fehl; `message` zeigt die letzten Zeilen. | Dockerfile oder Build-Kontext korrigieren; `[source] path` und `dockerfile` prüfen. |
 | `GIT_FAILED` | Das Holen des Repositorys schlug fehl. | Ein privates Repository braucht den Lese-Schlüssel (`repokey`) als Deploy-Schlüssel bei GitHub; Branch und Pfad prüfen. |
 | `HOOK_FAILED` | `pre_deploy` schlug fehl; die alte Version läuft weiter. | Die Ausgabe des Hooks in `message` lesen. |
@@ -185,7 +187,7 @@ Von Hand rufst du sie nicht auf: `nodusctl app move`, `nodusctl <knoten> backup 
 | `SSH_FAILED` | Der Knoten antwortete nicht per SSH oder nicht mit JSON. | Host, Port, Schlüssel und `known_hosts` prüfen: `nodusctl mcp check` oder `nodes_list` mit `check`. |
 | `GH_MISSING` | `github connect` braucht die GitHub-CLI `gh`. | `gh` installieren, dann `gh auth login`. |
 | `GH_LOGIN` | `gh` ist nicht bei GitHub angemeldet. | `gh auth login`. |
-| `GH_FAILED` | `gh` konnte die Deploy-Schlüssel nicht lesen, den Lese-Schlüssel nicht eintragen oder den Webhook nicht anlegen. | Du brauchst Admin-Rechte am Repository; `message` lesen. |
+| `GH_FAILED` | `gh` konnte die Deploy-Schlüssel nicht lesen, den Lese-Schlüssel nicht eintragen, den Webhook nicht anlegen oder Secret oder Variable für die Action nicht speichern. | Du brauchst Admin-Rechte am Repository; `message` lesen. |
 | `MCP_PYTHON` | `nodusctl mcp` fand kein Python 3.10 oder neuer oder konnte seine Umgebung nicht einrichten. | Python 3.10 oder neuer installieren; `NODUS_MCP_PYTHON` wählt eins, `NODECTL_MCP_VENV` den Ordner der Umgebung. |
 | `PYTHON_MISSING` | Der Starter des npm-Pakets fand kein Python 3.9 oder neuer. | Python installieren; `NODUS_PYTHON` wählt eins. |
 | `PYTHON_FAILED` | Der Starter des npm-Pakets konnte Python nicht starten. | `NODUS_PYTHON` wählt das Python. |
@@ -246,6 +248,7 @@ Eine Warnung hält den Befehl nicht auf; `ok` bleibt `true`. Sie weist auf etwas
 | `ENV_INCOMPLETE` | Benötigte `.env`-Schlüssel fehlen; siehe `env check`. |
 | `ENV_GENERATED` | `nodectl` hat fehlende Werte erzeugt, ohne sie zu zeigen. |
 | `HOOK_FAILED` | `post_deploy` schlug fehl; die neue Version läuft trotzdem. |
+| `HEALTH_PENDING` | Nach einem Deploy läuft der neue Container, aber sein Health-Check meldet noch `starting`; zurückgerollt wurde nichts. |
 | `REPO_APPROVAL_PENDING` | Die App-Datei im Repository verlangt etwas, das `app approve` braucht. |
 | `WAS_COMPOSE` | Ein übernommener Container gehörte zu einem Compose-Projekt; dort kein `docker compose up` mehr ausführen. |
 | `CONFIRM_REQUIRED` | `app adopt` ohne `--confirm` hat nur eine Vorschau gezeigt. |
@@ -286,6 +289,7 @@ Eine Warnung hält den Befehl nicht auf; `ok` bleibt `true`. Sie weist auf etwas
 | `DNS_FAILED` | Ein DNS-Eintrag ließ sich nicht ändern. |
 | `DNS_EXISTS` | Die Domain zeigt schon woandershin; `dns switch` stellt sie um. |
 | `NO_PING_YET`, `PING_FAILED` | `github connect`: Der Test-Ping von GitHub ist noch nicht angekommen, oder der Knoten hat ihn abgelehnt. |
+| `WEBHOOK_STILL_ACTIVE` | `github connect --action`: Ein Webhook bei GitHub für dieselbe URL ließ sich nicht abschalten und deployt weiter jeden Push, vor den Tests. |
 
 ### Metriken
 

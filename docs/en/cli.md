@@ -70,8 +70,8 @@ These run on your computer. Root steps (`node init`, `node update`, `node migrat
 | `node update <name>` | Root step: update `nodectl`, the guide and the hints for agents | `--ssh-banner`, `--no-ssh-banner`, `--root-user` | no |
 | `node migrate <name> <step>` | Root step: move from Easypanel; steps `inventory`, `export`, `resume`, `uninstall`, `import` | the step's flags, `--async`; `export` and `uninstall` need `--confirm easypanel` | yes |
 | `node job <name> <job-id>` | State of a root step started with `--async` | `--wait 150` | no |
-| `github connect <node> <app>` | Auto-deploy with your local `gh`: registers the read key and the webhook; the secret goes straight to GitHub | `--repo owner/name`, `--poll-only`, `--poll N`, `--replace-url <old URL>` | no |
-| `github-key <node> <app>` | Auto-deploy through a GitHub Action instead of a webhook: deploy key and repository secrets | `--repo owner/name` | no |
+| `github connect <node> <app>` | Auto-deploy with your local `gh`: registers the read key and the webhook; the secret goes straight to GitHub. With `--action`, the Nodus Action deploys after your tests: deploy URL and token go to the repository instead of a webhook | `--repo owner/name`, `--action`, `--poll-only`, `--poll N`, `--replace-url <old URL>` | no |
+| `github-key <node> <app>` | Auto-deploy through a GitHub Action over SSH: deploy key and repository secrets | `--repo owner/name` | no |
 | `env copy <node>/<app>/<KEY> <node>/<app>[/<NEW_KEY>]` | Copy a value to another app, also on another node, without showing it | `--template '…{url}…'`, `--force` | no |
 | `app move <app> --from <node> --to <node>` | Move an app with its data, backups, DNS records and webhook; the source is stopped, not deleted | `--force`, `--keep-source-running`, `--no-presync`, `--no-dns`, `--dns-wait 300`, `--handoff 30` | no, but stops the source |
 | `<node> backup ls <app>` | Snapshots, also the older ones on nodes where the app ran before (`data.older`) | | no |

@@ -1,0 +1,31 @@
+# .github/workflows/deploy.yml – deploy with Nodus once the tests pass
+# Set up once, on your computer:  nodusctl github connect <node> <app> --action
+#   It stores the variable NODUS_DEPLOY_URL and the secret NODUS_DEPLOY_TOKEN in this repository, and it turns
+#   polling off on the node, so that only commits that passed this workflow go live.
+# Deploy the branch the node deploys ([source] branch in the app file).
+name: deploy
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: echo "Run your tests here, for example npm ci && npm test"
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - id: deploy
+        uses: JUNGHERZ/nodusctl/deploy@v1.0.0
+        with:
+          url: ${{ vars.NODUS_DEPLOY_URL }}
+          token: ${{ secrets.NODUS_DEPLOY_TOKEN }}

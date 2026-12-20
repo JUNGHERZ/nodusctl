@@ -90,12 +90,25 @@ class Version(unittest.TestCase):
         for path, pattern in ((NODECTL, r'^VERSION = "([^"]+)"'), (NODUSCTL, r'^VERSION = "([^"]+)"'),
                               (MIGRATE, r'^VERSION = "([^"]+)"'), (MCP_SERVER, r'^VERSION = "([^"]+)"'),
                               (REPO / "mcp" / "install-mcp.sh", r'^VERSION="([^"]+)"'),
+                              (REPO / "deploy" / "index.js", r'^const VERSION = "([^"]+)";'),
+                              (REPO / "github" / "nodus-deploy.yml", r'uses: JUNGHERZ/nodusctl/deploy@v(\S+)$'),
                               (REPO / "skills" / "nodus" / "SKILL.md", r'^  version: "([^"]+)"'),
                               (REPO / "skills" / "nodus" / ".claude-plugin" / "plugin.json", r'^  "version": "([^"]+)"')):
             with self.subTest(file=path.name):
                 m = re.search(pattern, path.read_text(encoding="utf-8"), re.M)
                 self.assertIsNotNone(m)
                 self.assertEqual(m.group(1), want)
+
+
+    def test_action_version_in_the_docs(self):
+        """Pages that show the Nodus Action name the release they belong to (the changelog keeps its history)."""
+        want = (REPO / "VERSION").read_text(encoding="utf-8").strip()
+        files = [*REPO.glob("docs/*/*.md"), *REPO.glob("skills/nodus/*.md"), *REPO.glob("site/pages/*/*.html"),
+                 *REPO.glob("github/*.yml"), REPO / "README.md", REPO / "README.de.md"]
+        found = {(f.relative_to(REPO).as_posix(), v) for f in files
+                 for v in re.findall(r"nodusctl/deploy@v(\d+\.\d+\.\d+)", f.read_text(encoding="utf-8"))}
+        self.assertIn(("docs/en/deploy-from-github.md", want), found)
+        self.assertEqual({v for _, v in found}, {want}, sorted(found))
 
 
 class Calls(unittest.TestCase):

@@ -31,6 +31,7 @@ FILES = {
     "mcp/install-local.sh": ("mcp/install-local.sh", True),
     "mcp/Dockerfile": ("mcp/Dockerfile", False),
     "github/deploy.yml": ("github/deploy.yml", False),
+    "github/nodus-deploy.yml": ("github/nodus-deploy.yml", False),
 }
 
 

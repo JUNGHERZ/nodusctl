@@ -20,7 +20,7 @@
 
 - 🤖 **Built for agents** — every answer is one JSON object with error codes and hints; a skill teaches your agent the workflows, long steps run as jobs it can follow, and the command line is there for the moment you want to type yourself
 - 🔐 **Secrets stay out of the chat** — values arrive through one-time links and show only as fingerprints; agents generate random values and copy values between nodes without seeing them, and anything destructive needs a preview and your yes
-- 🚀 **Push to deploy** — a GitHub webhook on the app's own domain deploys every push, with a check every 15 minutes as a safety net, or a GitHub Action does; every image carries its commit, so one command rolls back
+- 🚀 **Push to deploy** — a GitHub webhook on the app's own domain deploys every push, with a check every 15 minutes as a safety net, or the Nodus Action deploys after your tests and reports in the run; a version that doesn't come up is rolled back by itself
 - 🧳 **Moves in one step** — `nodusctl app move` takes an app to another node with its data; its backups, its DNS records at the provider and its webhook follow, and the app is away for seconds
 - 🧱 **The whole stack** — Traefik with Let's Encrypt and redirects, DNS at LuaDNS and OVH, restic to S3, SFTP or a Garage bucket per node, database dumps, firewall allowlists, updates, and adopting containers that run already
 - 📈 **Monitoring without a panel** — metrics with history and a watchdog on every node, `doctor` with fixes, and one status address for Uptime Kuma, UptimeRobot, Better Stack or Prometheus
@@ -63,7 +63,7 @@ Nodus is made for agencies, software teams and companies that run their apps on 
 | **Operated by** | ⚠️ a web panel, MCP added on top | ✅ your agent first, the command line as fallback |
 | **Secrets** | ⚠️ an API token in the agent's hands | ✅ one-time links, fingerprints only |
 | **Moving an app** | ⚠️ Coolify and Dokploy move apps with their volumes; DNS and backups by hand | ✅ one step: data, backups, DNS records at the provider and the webhook move along |
-| **Deploys** | ✅ webhooks and CI from the panel | ✅ webhook with a safety-net check, GitHub Action, rollback |
+| **Deploys** | ✅ webhooks and CI from the panel | ✅ webhook with a safety-net check, the Nodus Action after your tests, automatic rollback |
 | **Monitoring** | ⚠️ dashboards in the panel | ✅ a status address for Uptime Kuma and the like, and Prometheus |
 | **Your upkeep** | ❌ run and secure the panel | ✅ nothing beyond the nodes |
 | **Vibe coding** | ⚠️ MCP access | ✅ skill, MCP, and logs and metrics back in the session |
@@ -103,6 +103,7 @@ nodusctl web-1 env link shop         # a one-time link: you enter the .env value
 nodusctl web-1 plan shop             # what a deploy would change
 nodusctl web-1 deploy shop
 nodusctl github connect web-1 shop   # deploy on every push (with the GitHub CLI signed in)
+nodusctl github connect web-1 shop --action   # or: deploy after your tests, from your workflow
 ```
 
 ### Connect your agent

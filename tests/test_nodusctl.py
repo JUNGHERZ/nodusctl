@@ -6,10 +6,12 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from _helpers import NODECTL, NODUSCTL, REPO, load
 
@@ -187,6 +189,64 @@ class Skill(unittest.TestCase):
             with self.subTest(argv=argv):
                 code, res = self.run_nu(*argv)
                 self.assertEqual((code, res["error"]["code"]), (2, "USAGE"))
+
+
+class GithubAction(unittest.TestCase):
+    """`github connect --action`: token and URL go to the repository, polling goes off, a webhook to the same URL too."""
+    secret = "a1" * 32
+    url = "https://shop.example.com/.well-known/nodectl-hook/shop"
+    node_url = "https://web-1.example.com/hook/shop"
+
+    def setUp(self):
+        self.calls = []
+        for p in (mock.patch.object(nu, "load", lambda: {"nodes": {"web-1": {"host": "192.0.2.10"}}}),
+                  mock.patch.object(nu, "forward", self.forward), mock.patch.object(nu, "gh", self.gh),
+                  mock.patch.object(nu.shutil, "which", lambda name: f"/usr/local/bin/{name}")):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def forward(self, node, args, stdin):
+        self.calls.append(("node", args))
+        data = {"app": {"config": {"source": {"repo": "https://github.com/acme/shop.git"}}},
+                "repokey": {"public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBlah nodectl"},
+                "hook": {"url": self.url, "node_url": self.node_url, "secret": self.secret}}[args[0]]
+        return 0, {"ok": True, "command": ".".join(args[:2]), "data": data}
+
+    def gh(self, args, stdin=None):
+        self.calls.append(("gh", args, stdin))
+        hooks = [{"id": 7, "active": True, "config": {"url": self.node_url}},
+                 {"id": 8, "active": True, "config": {"url": "https://ci.example.com/other"}}]
+        body = json.dumps(hooks) if args[:1] == ["api"] and args[1].endswith("/hooks") else "[]"
+        return subprocess.CompletedProcess(["gh", *args], 0, body, "")
+
+    def connect(self, *extra):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = nu.github_connect(["web-1", "shop", "--action", *extra])
+        return code, json.loads(out.getvalue())
+
+    def test_action(self):
+        code, res = self.connect()
+        self.assertEqual(code, 0, res)
+        data = res["data"]
+        self.assertEqual((data["repo"], data["deploy_url"]), ("acme/shop", self.url))
+        self.assertTrue(Path(data["workflow_template"]).is_file())
+        self.assertEqual(Path(data["workflow_template"]).name, "nodus-deploy.yml")
+        self.assertNotIn(self.secret, json.dumps(res))
+        self.assertIn(("node", ["hook", "enable", "shop", "--poll", "0"]), self.calls)
+        self.assertIn(("gh", ["secret", "set", "NODUS_DEPLOY_TOKEN", "-R", "acme/shop"], self.secret), self.calls)
+        self.assertIn(("gh", ["variable", "set", "NODUS_DEPLOY_URL", "-R", "acme/shop", "--body", self.url], None), self.calls)
+        patched = [c for c in self.calls if c[0] == "gh" and c[1][:2] == ["api", "-X"]]
+        self.assertEqual(patched, [("gh", ["api", "-X", "PATCH", "repos/acme/shop/hooks/7", "--input", "-"], '{"active": false}')])
+        self.assertTrue(any("turned off" in s for s in data["steps"]))
+
+    def test_polling_on_request(self):
+        self.assertEqual(self.connect("--poll", "5")[0], 0)
+        self.assertIn(("node", ["hook", "enable", "shop", "--poll", "5"]), self.calls)
+
+    def test_not_with_poll_only(self):
+        code, res = self.connect("--poll-only")
+        self.assertEqual((code, res["error"]["code"]), (2, "USAGE"))
+        self.assertEqual(self.calls, [])
 
 
 if __name__ == "__main__":

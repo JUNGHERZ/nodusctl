@@ -1,6 +1,6 @@
 # Deploy aus GitHub
 
-Eine App vom Typ `dockerfile` oder `compose` holt ihren Code aus einem GitHub-Repository. Diese Seite zeigt, was ein Deploy tut, wie du ihn verfolgst und zurückrollst, und drei Wege, bei jedem Push zu deployen: `github connect`, einen von Hand eingerichteten Webhook oder eine GitHub Action.
+Eine App vom Typ `dockerfile` oder `compose` holt ihren Code aus einem GitHub-Repository. Diese Seite zeigt, was ein Deploy tut, wie du ihn verfolgst und zurückrollst, und die Wege, bei jedem Push zu deployen: einen Webhook mit `github connect`, die Nodus Action nach deinen Tests, einen von Hand eingerichteten Webhook oder eine Action über SSH.
 
 ## Öffentliche und private Repositories
 
@@ -32,6 +32,7 @@ Ohne den Schlüssel stoppt ein Deploy mit `GIT_FAILED` und verweist auf `repokey
 6. Er startet den neuen Container. Schlägt das fehl: `APPLY_FAILED`, und `logs` zeigt, warum.
 7. Er führt `[hooks] post_deploy` aus. Ein Fehler hier ist eine Warnung: Die neue Version läuft.
 8. Er entfernt alte Images über `[deploy] keep_images` hinaus.
+9. Er wartet, bis der neue Container stabil läuft. Tut er das nicht, startet die Version davor wieder: siehe [Health-Check und Rollback](#health-check-und-rollback).
 
 Eine `compose`-App baut Compose selbst, mit `docker compose up --build`. Hooks laufen nur, wenn sich die Version ändert, also bei einem neuen Commit oder Image oder beim ersten Start; `--skip-hooks` lässt sie aus.
 
@@ -64,6 +65,27 @@ nodusctl web-1 rollback shop --to 3f2a9c1e   # das Image eines früheren Commits
 
 `rollback` startet ein früheres Image wieder, ohne Build und ohne Hooks. Das geht bei Apps vom Typ `dockerfile` und `image`. `app show` nennt die letzten 20 Versionen unter `state.history`; der Knoten behält die Images der letzten `keep_images` davon. Ist ein Image weg, baut `deploy shop --ref <commit>` es neu. Das Image bleibt bis zum nächsten `deploy` festgehalten. Über MCP: `app_run` mit `action="rollback"` und `ref` für einen früheren Commit.
 
+## Health-Check und Rollback
+
+Nach einem Deploy einer `dockerfile`- oder `image`-App wartet der Knoten, bis der neue Container stabil läuft: bis sein Health-Check `healthy` meldet oder, bei einem Image ohne `HEALTHCHECK`, bis er 10 Sekunden ohne Neustart gelaufen ist. Er wartet höchstens `[deploy] health_timeout` Sekunden, als Standard 120.
+
+Beendet sich der Container, startet er zweimal neu oder meldet er `unhealthy`, startet der Knoten die Version davor wieder, ohne Build und ohne Hooks. Der Deploy schlägt dann mit `ROLLED_BACK` fehl, und `data` nennt beide Versionen:
+
+```json
+{"ok": false, "command": "deploy", "node": "web-1",
+ "error": {"code": "ROLLED_BACK",
+           "message": "The new version 3f2a9c1e7b4d did not come up: nc-shop does not start (status exited, 0 restarts). The version before, 9b8a7c6d5e4f, runs again.",
+           "hint": "nodectl logs shop shows why; the next deploy replaces the version before"},
+ "data": {"rolled_back_to": {"ref": "9b8a7c6d5e4f…", "image": "nodectl/shop:9b8a7c6d5e4f"},
+          "failed_version": {"ref": "3f2a9c1e7b4d…", "image": "nodectl/shop:3f2a9c1e7b4d"}}}
+```
+
+Gibt es keine Version, zu der er zurückkann, schlägt der Deploy mit `NOT_RUNNING` fehl, und nichts wird zurückgerollt: beim ersten Deploy, bei einer `image`-App, deren Tag gleich bleibt, etwa `:latest`, und bei einer `dockerfile`-App, deren Image über `keep_images` hinaus entfernt ist. `[deploy] rollback = false` schaltet den Rollback ab; `rollback shop` geht dann von Hand zurück.
+
+Meldet der Health-Check nach Ablauf der Zeit noch `starting`, gilt der Deploy als erledigt, mit der Warnung `HEALTH_PENDING`. `health_timeout = 0` schaltet die Prüfung ab. Apps vom Typ `compose` und `database` werden nicht geprüft.
+
+Der Rollback macht nicht rückgängig, was `pre_deploy` geändert hat, etwa eine Datenbank-Migration. Kann die Version davor nicht mit der migrierten Datenbank laufen, setze `rollback = false` und behebe den Fehler mit einem neuen Deploy.
+
 ## Bei jedem Push deployen mit `github connect`
 
 Ist die GitHub CLI `gh` auf deinem Rechner installiert und angemeldet, richtet ein Befehl das Auto-Deploy ein:
@@ -82,6 +104,51 @@ Der Webhook liegt auf der eigenen Domain der App: `https://shop.example.com/.wel
 
 Als Netz schaut der Knoten außerdem alle 15 Minuten nach dem Branch und deployt einen Commit, den kein Webhook gebracht hat. `--poll 5` ändert die Minuten, `--poll 0` schaltet das Nachschauen ab. Mit `--poll-only` gibt es keinen Webhook, und der Knoten schaut alle 2 Minuten nach.
 
+## Nach deinen Tests deployen mit der Nodus Action
+
+Ein Webhook deployt jeden Push sofort, auch einen, dessen Tests fehlschlagen. Die Nodus Action deployt stattdessen aus deinem Workflow, nach den Jobs, auf die sie wartet, und zeigt das Ergebnis im Lauf. Ein Befehl richtet sie ein:
+
+```bash
+nodusctl github connect web-1 shop --action
+```
+
+1. Er trägt den Leseschlüssel des Knotens bei GitHub ein, wie oben.
+2. Er schaltet das Auto-Deploy auf dem Knoten ohne das Nachschauen ein, damit nur Commits live gehen, die den Workflow bestanden haben. `--poll 15` behält das Nachschauen.
+3. Er speichert die Deploy-URL als Variable `NODUS_DEPLOY_URL` und das Token als Secret `NODUS_DEPLOY_TOKEN` im Repository. Das Token geht vom Knoten zu GitHub, ohne angezeigt zu werden.
+4. Er schaltet einen Webhook bei GitHub ab, der auf dieselbe URL zeigt, damit kein Push vor den Tests deployt.
+
+Kopiere dann die Vorlage `github/nodus-deploy.yml` nach `.github/workflows/deploy.yml` im Repository; `workflow_template` in der Antwort nennt ihren Pfad. Trag deine Tests in ihren Job `test` ein und pushe. Der Deploy-Job:
+
+```yaml
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - id: deploy
+        uses: JUNGHERZ/nodusctl/deploy@v1.0.0
+        with:
+          url: ${{ vars.NODUS_DEPLOY_URL }}
+          token: ${{ secrets.NODUS_DEPLOY_TOKEN }}
+```
+
+Die Action schickt den Commit des Laufs an den Knoten und wartet auf den Deploy und seinen Health-Check. Ihr Log zeigt jeden Schritt: in der Warteschlange, wartet auf einen laufenden Deploy, deployt, fertig. Schlägt der Deploy fehl, schlägt der Schritt fehl, mit dem Fehlercode und seinem Hinweis; nach einem Rollback nennt er die Version, die wieder läuft. Die Zusammenfassung des Laufs zeigt Commit, Image und URL, und mit `environment` führt GitHub den Deploy mit seiner URL unter den Environments des Repositorys.
+
+Ein neuerer Push ersetzt einen Deploy, der noch nicht begonnen hat. Dieser Lauf endet dann als `superseded`, ohne Fehler, und der neuere Lauf meldet den Deploy.
+
+| Eingabe | Standard | Bedeutung |
+|---|---|---|
+| `url` | — | die Deploy-URL, `vars.NODUS_DEPLOY_URL` |
+| `token` | — | das Token, `secrets.NODUS_DEPLOY_TOKEN` |
+| `ref` | der Commit des Laufs | der Commit, Branch oder Tag, der deployt wird |
+| `wait` | `true` | `false`: Der Schritt endet, sobald der Knoten den Deploy angenommen hat |
+| `timeout` | `900` | Sekunden, die sie auf das Ergebnis wartet |
+| `interval` | `5` | Sekunden zwischen zwei Fragen nach dem Stand |
+
+Ausgaben: `state`, `request`, `job`, `ref`, `image`, `url` und `urls`, eine JSON-Liste. Die Action braucht nichts auf dem Runner; sie läuft mit dem Node.js, das GitHub mitbringt. Der Knoten muss HTTPS-Anfragen von GitHub annehmen.
+
 ## Ohne die GitHub CLI
 
 1. Bei einem privaten Repository trägst du den Schlüssel aus `repokey` bei GitHub ein, wie oben.
@@ -94,6 +161,8 @@ Als Netz schaut der Knoten außerdem alle 15 Minuten nach dem Branch und deployt
    nodusctl web-1 hook link shop
    ```
    Der Link zeigt die Payload-URL, den Content-Type `application/json`, das Secret und das Ereignis. Eingetragen werden sie bei GitHub unter **Settings → Webhooks**.
+
+Für die Nodus Action schaltest du das Auto-Deploy mit `hook enable shop --poll 0` ein und trägst URL und Secret aus dem Link im Repository als Variable `NODUS_DEPLOY_URL` und als Secret `NODUS_DEPLOY_TOKEN` ein, statt eines Webhooks.
 
 Über MCP: `github_deploy`, dann `app_webhook` mit `op="enable"` und `op="link"`.
 
@@ -111,11 +180,44 @@ Als Netz schaut der Knoten außerdem alle 15 Minuten nach dem Branch und deployt
 - **Gestoppt bleibt gestoppt.** Ein Push startet keine App, die absichtlich gestoppt wurde.
 - **Keine Schleifen.** Einen Commit, dessen Deploy fehlschlug, versucht das Nachschauen nicht noch einmal; den nächsten Commit schon.
 - **Nachschauen ab dem ersten Deploy.** Das Nachschauen beobachtet nur Apps, die schon einmal gelaufen sind.
-- **Andere CI.** Jedes System kann einen POST an die URL schicken, mit `Authorization: Bearer <secret>` und einem optionalen JSON-Body `{"ref": "<sha>"}`.
+- **Andere CI.** Jedes System kann einen Deploy starten und verfolgen, wie der nächste Abschnitt zeigt.
 
-## Mit einer GitHub Action
+## Aus einer anderen CI
 
-Soll der Knoten keine Webhooks annehmen, deployt eine GitHub Action über SSH:
+Jede CI kann tun, was die Nodus Action tut. Ein POST an die Deploy-URL mit `Authorization: Bearer <secret>` startet einen Deploy, vom Commit im optionalen JSON-Body `{"ref": "<sha>"}` oder vom neuesten Commit des Branches. Die Antwort, `202`, nennt einen `request`, und `GET <URL>/requests/<request>` mit demselben Token antwortet mit seinem Stand:
+
+```bash
+curl -sS -X POST -H "Authorization: Bearer $NODUS_DEPLOY_TOKEN" -H "Content-Type: application/json" \
+  -d '{"ref": "3f2a9c1e7b4d5a6f8e9d0c1b2a3f4e5d6c7b8a90"}' "$NODUS_DEPLOY_URL"
+curl -sS -H "Authorization: Bearer $NODUS_DEPLOY_TOKEN" "$NODUS_DEPLOY_URL/requests/5f0c2a9e1b7d4c36"
+```
+
+```json
+{"ok": true, "accepted": true, "app": "shop", "ref": "3f2a9c1e7b4d5a6f8e9d0c1b2a3f4e5d6c7b8a90", "request": "5f0c2a9e1b7d4c36", "note": "…"}
+```
+
+```json
+{"ok": true, "app": "shop", "request": "5f0c2a9e1b7d4c36", "state": "done", "ref": "3f2a9c1e7b4d5a6f8e9d0c1b2a3f4e5d6c7b8a90",
+ "job": "20261220-101500-a1b2c3",
+ "result": {"ref": "3f2a9c1e7b4d5a6f8e9d0c1b2a3f4e5d6c7b8a90", "image": "nodectl/shop:3f2a9c1e7b4d", "urls": ["https://shop.example.com"]},
+ "warnings": []}
+```
+
+| `state` | Bedeutung |
+|---|---|
+| `queued` | der Knoten hat den Auftrag angenommen |
+| `waiting` | ein anderer Deploy der App läuft; dieser startet danach |
+| `running` | der Deploy läuft als `job` |
+| `done` | fertig; `result` enthält Commit, Image und URLs |
+| `failed` | `error` enthält Code, Meldung und Hinweis; nach einem Rollback nennt `rolled_back_to` die Version, die läuft |
+| `superseded` | ein neuerer Auftrag hat diesen ersetzt, bevor er begann; `superseded_by` nennt ihn |
+| `skipped` | der Knoten hat ihn nicht gestartet; `reason` sagt, warum, etwa bei einer gestoppten App |
+
+Ein unbekannter Auftrag antwortet mit `404`, ein falsches Token mit `401`. Der Knoten behält die Stände 7 Tage.
+
+## Mit einer Action über SSH
+
+Soll der Knoten gar keine Anfragen von GitHub annehmen, deployt stattdessen eine Action über SSH:
 
 1. Erzeuge einen Deploy-Schlüssel für die Action:
    ```bash

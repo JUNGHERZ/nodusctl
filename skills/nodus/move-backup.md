@@ -116,7 +116,9 @@ and ignores webhooks.
   follows the DNS switch – nothing to change at GitHub.
 - Apps without a domain (node URL `https://<node>/hook/<app>`): `nodusctl app move` with a logged-in `gh` switches
   the URL itself; through the connector, give the user `result.auto_deploy.fix`. Until then, polling deploys.
-- Auto-deploy through a GitHub Action (`nodusctl github-key`) must be set up again for the target.
+- Auto-deploy through an Action over SSH (`nodusctl github-key`) must be set up again for the target. The Nodus
+  Action keeps working for apps with a domain (its URL follows the DNS switch, the token moves with the app); for
+  apps without a domain, run `nodusctl github connect <target> <app> --action` again.
 
 **Switching DNS (LuaDNS, OVH):** set it up once – the access lives on one node (with the connector: the node of its
 server):
