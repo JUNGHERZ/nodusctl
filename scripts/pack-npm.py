@@ -37,7 +37,7 @@ FILES = {
 def pack(out: Path) -> dict:
     version = (REPO / "VERSION").read_text(encoding="utf-8").strip()
     files = dict(FILES)
-    files.update({f"skill/{p.name}": (f"skill/{p.name}", False) for p in sorted((REPO / "skill").glob("*.md"))})
+    files.update({f"skills/nodus/{p.name}": (f"skills/nodus/{p.name}", False) for p in sorted((REPO / "skills" / "nodus").glob("*.md"))})
     missing = [src for src in files if not (REPO / src).is_file()]
     if missing:
         raise SystemExit(f"pack-npm: missing in the repository: {', '.join(missing)}")

@@ -32,6 +32,25 @@ class Basics(unittest.TestCase):
         self.assertEqual(nu._last_json(b'{"ok": false}\n{broken\n'), {"ok": False})
         self.assertIsNone(nu._last_json(b"no json at all"))
 
+    def test_handoff_minutes(self):
+        """After a move the old node forwards the domains: 0 = off; 24 h when a domain must be switched by hand."""
+        def shown(*entries):
+            return {"ok": True, "data": {"domains": list(entries)}}
+        a = {"domain": "a.example.com", "managed": True, "records": [{"type": "A", "ttl": 3600}, {"type": "TXT", "ttl": 99999}]}
+        b = {"domain": "b.example.com", "managed": True, "records": [{"type": "AAAA", "ttl": 0}]}
+        cname = {"domain": "www.example.com", "managed": True, "records": [{"type": "CNAME", "ttl": 300}]}
+        doms = ["a.example.com", "b.example.com"]
+        self.assertEqual(nu.handoff_minutes(0, shown(a, b), doms), 0)                    # off, also with a DNS node
+        self.assertEqual(nu.handoff_minutes(30, None, doms), 1440)                       # no DNS node: switched by hand
+        self.assertEqual(nu.handoff_minutes(30, shown(a, b), doms), 65)                  # old TTL 3600 s (0 = 3600) + 5 min
+        self.assertEqual(nu.handoff_minutes(90, shown(a, b), doms), 90)
+        self.assertEqual(nu.handoff_minutes(30, shown(cname), ["www.example.com"]), 30)  # nothing to wait for
+        unmanaged = {"domain": "b.example.com", "managed": False, "note": "no zone at the configured providers"}
+        broken = {"domain": "b.example.com", "managed": True, "error": "API error"}
+        for other in (unmanaged, broken):
+            self.assertEqual(nu.handoff_minutes(30, shown(a, other), doms), 1440)
+        self.assertEqual(nu.handoff_minutes(30, {"ok": False, "error": {"code": "SSH_FAILED"}}, doms), 1440)
+
     def test_move_domains(self):
         show = {"data": {"config": {"http": {"domains": ["App.example.com"]},
                                     "redirect": [{"from": ["old.example.com", "www.old.example.com"], "to": "https://x"},
@@ -114,6 +133,60 @@ class Mcp(unittest.TestCase):
                 self.assertEqual(nu.main(["node", "add", name, "--host", "192.0.2.1"]), 2)
             self.assertEqual(json.loads(out.getvalue())["error"]["code"], "USAGE")
         self.assertFalse(nu.CONF.exists())  # nothing was saved
+
+
+class Skill(unittest.TestCase):
+    """`nodusctl skill install` copies the skill to where Claude Code and Codex read personal skills."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self.tmp.name)
+        self.saved = os.environ.get("HOME")
+        os.environ["HOME"] = str(self.home)
+
+    def tearDown(self):
+        os.environ["HOME"] = self.saved or ""
+        self.tmp.cleanup()
+
+    def run_nu(self, *argv):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = nu.main(list(argv))
+        return code, json.loads(out.getvalue())
+
+    def test_both_agents_by_default(self):
+        code, res = self.run_nu("skill", "install")
+        self.assertEqual(code, 0, res)
+        skill = {p.name for p in (REPO / "skills" / "nodus").glob("*.md")}
+        for folder in (".claude/skills/nodus", ".agents/skills/nodus"):
+            self.assertEqual({p.name for p in (self.home / folder).glob("*.md")}, skill)
+        self.assertEqual(sorted(res["data"]["files"]), sorted(skill))
+
+    def test_one_agent_or_a_folder(self):
+        self.assertEqual(self.run_nu("skill", "install", "--codex")[0], 0)
+        self.assertTrue((self.home / ".agents/skills/nodus/SKILL.md").exists())
+        self.assertFalse((self.home / ".claude").exists())
+        code, res = self.run_nu("skill", "install", "--dir", str(self.home / "repo/.claude/skills/nodus"))
+        self.assertEqual(code, 0, res)
+        self.assertEqual(res["data"]["installed_to"], [str(self.home / "repo/.claude/skills/nodus")])
+
+    def test_old_topics_go_from_our_copy_only(self):
+        ours, theirs = self.home / "ours", self.home / "theirs"
+        for d in (ours, theirs):
+            d.mkdir()
+            (d / "gone.md").write_text("old topic\n")
+        (ours / "SKILL.md").write_text("---\nname: nodus\ndescription: x\n---\n")
+        (theirs / "SKILL.md").write_text("---\nname: other\ndescription: x\n---\n")
+        for d in (ours, theirs):
+            self.assertEqual(self.run_nu("skill", "install", "--dir", str(d))[0], 0)
+        self.assertFalse((ours / "gone.md").exists())
+        self.assertTrue((theirs / "gone.md").exists())
+
+    def test_usage(self):
+        for argv in (["skill"], ["skill", "remove"], ["skill", "install", "--cursor"],
+                     ["skill", "install", "--dir", str(REPO / "skills" / "nodus")]):
+            with self.subTest(argv=argv):
+                code, res = self.run_nu(*argv)
+                self.assertEqual((code, res["error"]["code"]), (2, "USAGE"))
 
 
 if __name__ == "__main__":

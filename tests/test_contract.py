@@ -89,7 +89,9 @@ class Version(unittest.TestCase):
         self.assertRegex(want, r"^\d+\.\d+\.\d+$")
         for path, pattern in ((NODECTL, r'^VERSION = "([^"]+)"'), (NODUSCTL, r'^VERSION = "([^"]+)"'),
                               (MIGRATE, r'^VERSION = "([^"]+)"'), (MCP_SERVER, r'^VERSION = "([^"]+)"'),
-                              (REPO / "mcp" / "install-mcp.sh", r'^VERSION="([^"]+)"')):
+                              (REPO / "mcp" / "install-mcp.sh", r'^VERSION="([^"]+)"'),
+                              (REPO / "skills" / "nodus" / "SKILL.md", r'^  version: "([^"]+)"'),
+                              (REPO / "skills" / "nodus" / ".claude-plugin" / "plugin.json", r'^  "version": "([^"]+)"')):
             with self.subTest(file=path.name):
                 m = re.search(pattern, path.read_text(encoding="utf-8"), re.M)
                 self.assertIsNotNone(m)

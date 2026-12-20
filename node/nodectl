@@ -1168,7 +1168,7 @@ def rules_text() -> str | None:
 
 
 def guide_dir() -> Path | None:
-    for d in (ROOT / "skill", Path(__file__).resolve().parent.parent / "skill"):
+    for d in (ROOT / "skill", Path(__file__).resolve().parent.parent / "skills" / "nodus"):  # node, repository
         if (d / "SKILL.md").exists():
             return d
     return None
@@ -2637,7 +2637,7 @@ def cmd_firewall_show(args, opts):
 def cmd_firewall_sync(args, opts):
     if os.geteuid() != 0:
         raise Fail("FORBIDDEN", "firewall sync sets iptables rules and runs as root (systemd: nodectl-firewall)",
-                   "sudo nodectl firewall sync")
+                   "sudo nodectl firewall sync", EXIT_USAGE)
     ipt = shutil.which("iptables") or "/usr/sbin/iptables"
     if run([ipt, "-S", "DOCKER-USER"]).returncode != 0:
         raise Fail("NOT_READY", "Chain DOCKER-USER missing (Docker not started yet?)")
@@ -3049,7 +3049,7 @@ def cmd_config_set(args, opts):
             raise Fail("USAGE", "node_domain must be a hostname", None, EXIT_USAGE)
         cfg[key] = value
     else:
-        raise Fail("USAGE", f"Unknown key {key!r}", "link_domain, node_domain, metrics_retention_days, alerts.<name>", EXIT_USAGE)
+        raise Fail("USAGE", f"Unknown key {key!r}", "link_domain, node_domain, metrics_retention_days, alerts.<name>, watchdog", EXIT_USAGE)
     save_node_config(cfg)
     audit("config.set", key=key)
     return emit("config.set", {key: value, "thresholds": {**ALERT_DEFAULTS, **cfg.get("alerts", {})}})
@@ -7464,7 +7464,8 @@ COMMANDS_TABLE = {
     "app ls":         (cmd_app_ls, "Defined apps", [], [], False, False),
     "app show":       (cmd_app_show, "Desired state (file), actual state, history", ["app"], [], False, False),
     "app add":        (cmd_app_add, "Create an app: complete TOML via stdin (--stdin) or via flags",
-                       ["app"], ["--stdin", "--type", "--repo", "--branch", "--path", "--image", "--engine", "--domain", "--port", "--url (proxy)", "--force"], False, True),
+                       ["app"], ["--stdin", "--type", "--repo", "--branch", "--path", "--image", "--engine", "--domain", "--port", "--url (proxy)",
+                        "--from (redirect)", "--to (redirect)", "--temporary (redirect)", "--force"], False, True),
     "app rename":     (cmd_app_rename, "Rename an app (configuration, .env, files, keys, routes; volumes stay, old hostname as alias)",
                        ["app", "new-name"], ["--confirm <app>"], True, False),
     "app stop":       (cmd_app_stop, "Stop an app intentionally (doctor/watchdog then leave it alone)", ["app"], ["--reason text"], False, False),
@@ -7472,9 +7473,9 @@ COMMANDS_TABLE = {
     "app remove":     (cmd_app_remove, "Stop the app and archive its file; volumes stay unless --purge-volumes",
                        ["app"], ["--confirm <app>", "--purge-volumes"], True, False),
     "plan":           (cmd_plan, "Difference between desired and actual state, without changing anything", ["app"], [], False, False),
-    "apply":          (cmd_apply, "Apply the desired state (builds only if no image exists yet)", ["app"], ["--force-recreate"], False, False),
+    "apply":          (cmd_apply, "Apply the desired state (builds only if no image exists yet)", ["app"], ["--force-recreate", "--skip-hooks"], False, False),
     "deploy":         (cmd_deploy, "Fetch the latest version (or --ref), build, run hooks, roll out", ["app"], ["--ref <sha|branch|tag>", "--skip-hooks"], False, False),
-    "rollback":       (cmd_rollback, "Roll back to the previous image (or --to <sha>)", ["app"], ["--to <sha>"], False, False),
+    "rollback":       (cmd_rollback, "Roll back to the previous image (or --to <sha>)", ["app"], ["--to <sha>", "--with-hooks"], False, False),
     "logs":           (cmd_logs, "Container logs", ["app"], ["--tail N", "--since 10m"], False, False),
     "env set":        (cmd_env_set, "Set values; only via stdin (one value for KEY or KEY=VALUE lines); --template inserts the value into a template; "
                                     "--public-only rejects values that look like secrets",
@@ -7509,7 +7510,7 @@ COMMANDS_TABLE = {
     "env link":       (cmd_env_link, "One-time link (HTTPS): set a value (KEY), paste/append .env (without KEY), --view to show, --edit to edit",
                        ["app", "KEY?"], ["--ttl MIN", "--replace", "--view --confirm <app>", "--edit --confirm <app>"], False, False),
     "config show":    (cmd_config_show, "Node settings", [], [], False, False),
-    "config set":     (cmd_config_set, "Node setting: link_domain (<domain>|auto|off), node_domain, metrics_retention_days, alerts.<name> (threshold %)", ["key", "value"], [], False, False),
+    "config set":     (cmd_config_set, "Node setting: link_domain (<domain>|auto|off), node_domain, metrics_retention_days, alerts.<name> (threshold %), watchdog (true|false)", ["key", "value"], [], False, False),
     "metrics":        (cmd_metrics, "Resource usage in schema nodectl.metrics/v1: host (CPU, RAM, swap, disks, network) and Docker (per container/app)",
                        ["app?"], ["--interval SEC", "--volumes"], False, False),
     "metrics record": (cmd_metrics_record, "Store a compact sample (timer every 5 min)", [], [], False, False),

@@ -3,7 +3,7 @@
 # Publishes a release that a person has published on GitHub: the MCP server's image on GHCR and nodusctl on npm. It
 # runs only when a release is published, or by hand for an existing release tag, never on a push.
 #
-#   ghcr.io/<owner>/nodusctl-mcp the Nodus MCP server (mcp/Dockerfile with nodectl_mcp.py and skill/) as a container
+#   ghcr.io/<owner>/nodusctl-mcp the Nodus MCP server (mcp/Dockerfile with nodectl_mcp.py and skills/nodus/) as a container
 #                                of its own; install-mcp.sh on a node keeps building it there
 #   @jungherz-de/nodusctl        the client with the node files, the MCP server and the skill, on npm with provenance
 #                                (scripts/pack-npm.py)
@@ -159,7 +159,7 @@ jobs:
           # the same context install-mcp.sh puts together on a node
           mkdir -p "$RUNNER_TEMP/context"
           cp mcp/nodectl_mcp.py mcp/Dockerfile "$RUNNER_TEMP/context/"
-          cp -R skill "$RUNNER_TEMP/context/skill"
+          cp -R skills/nodus "$RUNNER_TEMP/context/skill"
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
@@ -179,7 +179,7 @@ jobs:
             org.opencontainers.image.revision=${{ steps.name.outputs.revision }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.url=https://nodusctl.dev
-            org.opencontainers.image.documentation=${{ github.server_url }}/${{ github.repository }}/blob/main/skill/mcp.md
+            org.opencontainers.image.documentation=${{ github.server_url }}/${{ github.repository }}/blob/main/skills/nodus/mcp.md
             org.opencontainers.image.licenses=Apache-2.0
             org.opencontainers.image.vendor=Jungherz GmbH
           outputs: type=image,name=${{ steps.name.outputs.repo }},push-by-digest=true,name-canonical=true,push=true

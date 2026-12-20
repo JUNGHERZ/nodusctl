@@ -37,8 +37,11 @@ GitHub Action ────────────────────SSH (f
   see section 14.
 - **nodectl** (node): a single Python program, standard library only (Python 3.10 or later, on 3.10 also
   `python3-tomli`; Ubuntu 22.04 or 24.04).
-- **Skill `nodus`** (`skill/`): working rules and workflows for agents; the same text is the MCP resource
-  `nodus://guide` and `nodectl guide` on every node.
+- **Skill `nodus`** (`skills/nodus/`): working rules and workflows for agents; the same text is the MCP resource
+  `nodus://guide` and `nodectl guide` on every node. `nodusctl skill install` copies it for Claude Code
+  (`~/.claude/skills/nodus`) and Codex (`~/.agents/skills/nodus`). The folder is also the Claude Code plugin `nodus`
+  (`.claude-plugin/plugin.json`, with the local MCP server), listed in the marketplace `nodusctl` of the repository
+  (`.claude-plugin/marketplace.json`).
 
 ## 3. Layout on the node
 
@@ -513,7 +516,8 @@ and proxy apps that point to `host.docker.internal`, `doctor` checks the route f
 
 `mcp/nodectl_mcp.py` (Python 3.10 or later, MCP Python SDK `mcp` 1.x and 2.x): one connector for all nodes; every tool
 takes `node`. The server's name is `nodus` (with a fleet name `"name"` in its configuration: `nodus-<fleet>`), so
-Claude Code shows the tools as `mcp__nodus__<tool>`. On the nodes, the server only calls nodectl – locally (variant A)
+Claude Code shows the tools as `mcp__nodus__<tool>` (from the plugin: `mcp__plugin_nodus_nodus__<tool>`). On the
+nodes, the server only calls nodectl – locally (variant A)
 with the nodusctl node list and your own SSH access, on a server (variant B) with gateway keys of its own.
 Configuration: `--config <file>`, otherwise `$NODECTL_MCP_CONFIG`, `$NCTL_CONFIG` or `~/.config/nodectl/nodes.json`
 (the nodusctl format, plus `identity`, `known_hosts`, `gateway`, `http` and an optional `name`).
@@ -550,7 +554,8 @@ environment of its own (`~/.nodectl-mcp`, another folder with `NODECTL_MCP_VENV`
 first start). `nodusctl mcp setup` prepares it and prints the settings for Claude Code
 (`claude mcp add nodus -- nodusctl mcp`), Codex (`[mcp_servers.nodus]` in `~/.codex/config.toml` with
 `command = "nodusctl"` and `args = ["mcp"]`) and Claude Desktop; `nodusctl mcp check` checks the nodes.
-`bash mcp/install-local.sh` does the same as `nodusctl mcp setup`. No server, no open port.
+`bash mcp/install-local.sh` does the same as `nodusctl mcp setup`. No server, no open port. In Claude Code, the plugin
+`nodus` (`/plugin install nodus --marketplace JUNGHERZ/nodusctl`) registers the same server together with the skill.
 
 **Variant B, on a node** (claude.ai connector, teams): `bash mcp/install-mcp.sh …` as root: user `nodectl-mcp`, keys and
 token under `/etc/nodectl-mcp`, a gateway key on its own node (`--from 127.0.0.1,::1`, or the subnet of `edge`), then

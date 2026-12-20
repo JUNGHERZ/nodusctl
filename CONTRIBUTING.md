@@ -20,6 +20,7 @@ shellcheck -S warning node/init.sh mcp/install-mcp.sh mcp/install-local.sh tests
 python3 -m unittest discover -s tests
 tests/smoke/node.sh ubuntu:22.04 ubuntu:24.04   # needs Docker: the node program in a fresh Ubuntu
 tests/smoke/mcp.sh                              # needs Docker: the MCP server's image
+claude plugin validate . && claude plugin validate skills/nodus   # if you changed the plugin or the marketplace
 ```
 
 CI runs the same on Python 3.10 to 3.14, and the client on Python 3.9 as well. Commit messages are in English and say in one line what changed, for example "Reject a trailing newline in validated input".
@@ -33,5 +34,6 @@ CI runs the same on Python 3.10 to 3.14, and the client on Python 3.9 as well. C
 - **The names on the node stay.** The product is Nodus and its client `nodusctl`, but on a node the program, its user, paths, labels and systemd units are called `nodectl`. Existing nodes depend on these names: keep them.
 - **Some German stays.** Nodes set up by Nodus' predecessor wrote a few German markers into their files (a move in progress, the old header of a `.env`), and `nodectl` still recognizes them. They are marked in the code; leave them as they are.
 - **No real servers.** Tests, examples and docs use `example.com`, node names such as `web-1` and the addresses reserved for documentation (`192.0.2.x`, `198.51.100.x`, `203.0.113.x`).
-- **One version.** `VERSION` holds the version of every part. Each program carries a copy, because it is deployed as a single file (`nodectl`, `nodusctl`, the MCP server, the Easypanel migration, `install-mcp.sh`); a test checks that every copy matches. The npm package takes its version from `VERSION` when it is packed.
+- **One version.** `VERSION` holds the version of every part. Each program carries a copy, because it is deployed as a single file (`nodectl`, `nodusctl`, the MCP server, the Easypanel migration, `install-mcp.sh`), and the skill and the Claude Code plugin name it too; a test checks that every copy matches. The npm package takes its version from `VERSION` when it is packed.
 - **Documentation in two languages.** `README.md` is English and `README.de.md` German, the docs are under `docs/en/` and `docs/de/`; a change to one language goes into the other as well. `SPEC.md` and the skill are English.
+- **The skill is also the plugin.** `skills/nodus/` holds the skill `nodus` and, in `.claude-plugin/plugin.json`, the Claude Code plugin around it; `.claude-plugin/marketplace.json` at the top of the repository lists it. The same files are the guide on every node and the MCP resources `nodus://guide/<topic>`, so a new topic needs a line in the table of `SKILL.md`.

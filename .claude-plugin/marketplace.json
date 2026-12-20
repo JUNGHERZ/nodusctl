@@ -1,0 +1,16 @@
+{
+  "name": "nodusctl",
+  "owner": {
+    "name": "Jungherz GmbH"
+  },
+  "description": "Nodus for Claude Code: the skill nodus and the MCP server of nodusctl.",
+  "plugins": [
+    {
+      "name": "nodus",
+      "source": "./skills/nodus",
+      "description": "Run Docker apps on your own Ubuntu servers: the skill nodus and the nodusctl MCP server.",
+      "category": "devops",
+      "homepage": "https://nodusctl.dev"
+    }
+  ]
+}

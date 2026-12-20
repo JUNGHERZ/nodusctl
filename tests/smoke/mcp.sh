@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Smoke test of the MCP server image, built the way `install-mcp.sh --docker` builds it (mcp/Dockerfile with
-# nodectl_mcp.py and skill/): start it with a throwaway config, then check /healthz, the token check and the
+# nodectl_mcp.py and the skill in skill/): start it with a throwaway config, then check /healthz, the token check and the
 # tool list over Streamable HTTP. Needs docker, curl and python3.
 #
 #   tests/smoke/mcp.sh
@@ -16,7 +16,7 @@ trap cleanup EXIT
 
 mkdir -p "$work/ctx" "$work/cfg"
 cp mcp/nodectl_mcp.py mcp/Dockerfile "$work/ctx/"
-cp -R skill "$work/ctx/skill"
+cp -R skills/nodus "$work/ctx/skill"
 echo "== build"
 docker build -q -t "$tag" "$work/ctx" >/dev/null
 

@@ -284,11 +284,18 @@ def _app_domains(conf: dict) -> list[str]:
 DNS_MOVE_TTL = 60
 
 
-def _dns_old_ttl(dn: dict, doms: list[str]) -> int:
-    sh = _run(dn, ["dns", "show", "--domains", ",".join(doms)], None, 120)
-    ttls = [(3600 if (r.get("ttl") or 0) == 0 else r["ttl"]) for d in (sh.get("data") or {}).get("domains") or []
-            for r in d.get("records") or [] if r.get("type") in ("A", "AAAA")]
-    return max(ttls, default=0)
+def _handoff_minutes(wanted: int, shown: dict | None, doms: list[str]) -> int:
+    """How long the old node forwards an app's domains after a move (minutes, 0 = off). With a DNS node that manages
+    every domain: the wanted time, but at least the old TTL + 5 minutes. When a domain has to be switched by hand (no
+    DNS node, a zone it does not manage, records it could not read): at least 24 hours."""
+    if not wanted:
+        return 0
+    entries = ((shown or {}).get("data") or {}).get("domains") or []
+    switched = {e.get("domain") for e in entries if e.get("managed") and not e.get("error")}
+    if shown is None or not set(doms) <= switched:
+        return max(wanted, 1440)
+    ttls = [3600 if not r.get("ttl") else r["ttl"] for e in entries for r in e.get("records") or [] if r.get("type") in ("A", "AAAA")]
+    return max(wanted, -(-max(ttls, default=0) // 60) + 5)
 
 
 def _dns_lower_ttl(dn: dict, doms: list[str], wait_max: int) -> dict | None:
@@ -441,11 +448,11 @@ def _move(job: dict, app: str, src: dict, dst: dict, force: bool, keep: bool, dn
         back = th.get("ok") and bool(((th.get("data") or {}).get("state") or {}).get("stopped"))  # stopped copy there
         doms = _app_domains(app_conf)
         dn = dns_node_cfg() if doms and not keep else None
-        ttl_info, old_ttl = None, 0
+        ttl_info, dns_shown = None, None
         if dn and handoff_minutes:
             # the old node will pass the domains on (handoff) for at least the old TTL: clients with a cached address
             # still get the app, so neither lowering the TTL nor waiting is needed
-            old_ttl = _dns_old_ttl(dn, doms)
+            dns_shown = _run(dn, ["dns", "show", "--domains", ",".join(doms)], None, 120)
         elif dn:
             job["phase"] = "Lowering the DNS TTL"
             ttl_info = _dns_lower_ttl(dn, doms, dns_wait_max)
@@ -567,11 +574,11 @@ def _move(job: dict, app: str, src: dict, dst: dict, force: bool, keep: bool, dn
                                      "fix": f"User, with gh: nodusctl github connect {dst['name']} {app} --replace-url {hook_old.get('url')} "
                                             f"(or change the webhook URL in the repo settings)"})
             handoff = None
-            if not keep and doms:  # first: old node passes the domains on (devices with a cached old address)
+            if not keep and doms and handoff_minutes:  # first: old node passes the domains on (devices with a cached old address)
                 job["phase"] = "Setting up forwarding (handoff) on the old node"
                 di = _run(dst, ["ips"], None, 60)
                 d_ips = ((di.get("data") or {}).get("ipv4") or []) + ((di.get("data") or {}).get("ipv6") or [])
-                minutes = max(handoff_minutes, -(-old_ttl // 60) + 5) if dn else max(handoff_minutes, 1440)
+                minutes = _handoff_minutes(handoff_minutes, dns_shown, doms)
                 if d_ips and minutes:
                     h = _run(src, ["app", "handoff", app, "--to-ip", ",".join(d_ips), "--minutes", str(minutes)], None, 120)
                     handoff = ({"until": (h.get("data") or {}).get("until"), "domains": (h.get("data") or {}).get("domains"),
@@ -725,7 +732,7 @@ async def node_metrics(node: str, app: Optional[str] = None, since: Optional[str
     if since:
         if not re.match(r"^\d{1,4}[mhd]\Z", since):
             raise ToolError("USAGE", "since must look like 30m, 6h or 7d")
-        args += ["--since", since, "--points", str(max(5, min(points, 500)))]
+        args += ["--since", since, "--points", str(max(10, min(points, 500)))]
     return await nodectl(node, args)
 
 
@@ -904,7 +911,7 @@ async def app_move(app: str, from_node: str, to_node: str, force: bool = False, 
     (result.dns_switch), otherwise by hand. For this, the TTL is lowered to 60 s at the start, and before the stop
     the move waits until the old TTL has expired (at most dns_wait_max_seconds, default 300) – only when the handoff
     is off. Default: after the move, the old node forwards the domains to the new one for handoff_minutes (default
-    30, at least the old TTL + 5 min; without DNS automation 24 h) – devices with a cached old address notice
+    30, at least the old TTL + 5 min; 24 h when a domain has to be switched by hand) – devices with a cached old address notice
     nothing and there is no waiting for the TTL (result.handoff); handoff_minutes=0 = off, then the TTL wait applies."""
     check_name(app)
     if from_node == to_node:
@@ -922,7 +929,7 @@ async def app_move(app: str, from_node: str, to_node: str, force: bool = False, 
             raise ToolError("CONFLICT", f"{app} is already running on {to_node}", "force=true overwrites it")
         cfg = show["data"].get("config") or {}
         dn = await anyio.to_thread.run_sync(dns_node_cfg) if not keep_source_running else None
-        has_dns, ttl_wait = bool(dn), None
+        has_dns, ttl_wait, sh = bool(dn), None, None
         doms_all = _app_domains(cfg)
         if dn and doms_all:
             sh = await nodectl(dn, ["dns", "show", "--domains", ",".join(doms_all)])
@@ -930,8 +937,7 @@ async def app_move(app: str, from_node: str, to_node: str, force: bool = False, 
                     for r in d.get("records") or [] if r.get("type") in ("A", "AAAA")]
             old = max(ttls, default=0)
             ttl_wait = 0 if handoff_minutes else (min(old, max(0, min(dns_wait_max_seconds, 3600))) if old > DNS_MOVE_TTL else 0)
-            if handoff_minutes:
-                handoff_minutes = max(handoff_minutes, -(-old // 60) + 5)
+        forwards = _handoff_minutes(max(0, min(handoff_minutes, 1440)), sh, doms_all)
         # the addresses DNS will really get: the target node's public IPs (its "host" may be an internal name such as
         # host.docker.internal when it is this server's own node)
         dips = await nodectl(dst, ["ips"])
@@ -947,8 +953,8 @@ async def app_move(app: str, from_node: str, to_node: str, force: bool = False, 
                            if has_dns else "by hand (no DNS provider configured)"),
             **({"dns_ttl": f"TTL is lowered to {DNS_MOVE_TTL} s; before the stop, the move waits {ttl_wait} s for the old TTL "
                            "to expire (app keeps running), then the old TTL is restored"} if ttl_wait else {}),
-            **({"handoff": f"the old node forwards the domains for {handoff_minutes if has_dns else max(handoff_minutes, 1440)}"
-                           " min to the new one (devices with the old DNS address)"} if handoff_minutes and doms_all
+            **({"handoff": f"the old node forwards the domains for {forwards} min to the new one (devices with the old DNS "
+                           "address; 24 h when a domain has to be switched by hand)"} if forwards and doms_all
                and not keep_source_running else {})})
     CONFIRM.take(confirm_token, "app_move", params)
     jid = "move-" + time.strftime("%Y%m%d-%H%M%S-", time.gmtime()) + secrets.token_hex(3)
@@ -1594,7 +1600,7 @@ async def nodectl_read(node: str, command: str, args: Optional[list[str]] = None
 
 # --------------------------------------------------------------------------- resources & prompts
 
-GUIDE_DIRS = [HERE / "skill", HERE.parent / "skill", Path("/opt/nodectl-mcp/skill")]
+GUIDE_DIRS = [HERE / "skill", HERE.parent / "skills" / "nodus", Path("/opt/nodectl-mcp/skill")]  # container, repository/npm, node
 
 
 def guide_dir() -> Path | None:
@@ -1686,6 +1692,7 @@ def get_token(cfg: dict, rotate: bool = False) -> str:
 # --------------------------------------------------------------------------- monitoring endpoint (no MCP overhead)
 # GET /status/<monitor-token>          JSON for all nodes, HTTP 200 = all well, 503 = something needs attention
 # GET /status/<monitor-token>/metrics  Prometheus text format
+# GET /status and /status/metrics      the same, with the token as "Authorization: Bearer <monitor-token>"
 # Own read-only token (file monitor-token next to the connector token); missing file = endpoint off.
 
 MONITOR_TTL, CERT_TTL = 30, 600
@@ -1815,8 +1822,8 @@ class TokenAuth:
 
     async def _status(self, scope, send, path: str):
         mt = monitor_token(self.cfg) if self.cfg else None
-        parts = path.strip("/").split("/")  # status/<token>[/metrics]
-        given = parts[1] if len(parts) > 1 else ""
+        parts = path.strip("/").split("/")  # status[/<token>][/metrics]; without a token in the path: Bearer header
+        given = parts[1] if len(parts) > 1 and parts[1:] != ["metrics"] else ""
         if not given:
             auth = dict(scope.get("headers") or []).get(b"authorization", b"").decode()
             given = auth[7:].strip() if auth.lower().startswith("bearer ") else ""

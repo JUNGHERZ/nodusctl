@@ -185,7 +185,7 @@ MCP_UID="$(id -u nodectl-mcp)" MCP_GID="$(id -g nodectl-mcp)"
 install -d -m 755 "$OPT"
 install -m 644 "$SRC/nodectl_mcp.py" "$OPT/nodectl_mcp.py"
 [[ -f "$SRC/Dockerfile" ]] && install -m 644 "$SRC/Dockerfile" "$OPT/Dockerfile"
-for d in "$SRC/skill" "$SRC/../skill"; do [[ -f "$d/SKILL.md" ]] && { rm -rf "$OPT/skill"; cp -R "$d" "$OPT/skill"; break; }; done
+for d in "$SRC/skill" "$SRC/../skills/nodus" "$SRC/../skill"; do [[ -f "$d/SKILL.md" ]] && { rm -rf "$OPT/skill"; cp -R "$d" "$OPT/skill"; break; }; done
 mkdir -p "$OPT/skill"; printf 'venv\n' > "$OPT/.dockerignore"
 chmod -R a+rX "$OPT/skill"; chmod 644 "$OPT/Dockerfile" 2>/dev/null || true   # sources may come with 600 (e.g. from a Mac folder)
 

@@ -1,0 +1,18 @@
+{
+  "name": "nodus",
+  "version": "1.0.0",
+  "description": "Run Docker apps on your own Ubuntu servers with Nodus: the skill nodus and the MCP server of nodusctl (install nodusctl first: npm install -g @jungherz-de/nodusctl).",
+  "author": {
+    "name": "Jungherz GmbH"
+  },
+  "homepage": "https://nodusctl.dev",
+  "repository": "https://github.com/JUNGHERZ/nodusctl",
+  "license": "Apache-2.0",
+  "keywords": ["docker", "server", "deploy", "traefik", "ubuntu", "mcp"],
+  "mcpServers": {
+    "nodus": {
+      "command": "nodusctl",
+      "args": ["mcp"]
+    }
+  }
+}

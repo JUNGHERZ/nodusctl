@@ -2,27 +2,30 @@
 """nodusctl – the Nodus client on your computer. Keeps the node list, bootstraps nodes and forwards
 commands to nodectl on the nodes via SSH (`nctl` is an alias).
 
-  nodusctl node add <name> --host <ip|dns> [--user nodectl] [--port 22] [--email <acme-mail>]
+  nodusctl node add <name> --host <ip|dns> [--user nodectl] [--port 22] [--email <acme-mail>] [--env KEY=VALUE]
   nodusctl node ls
   nodusctl node rm <name>
   nodusctl node init <name> [--root-user root] [--email <acme-mail>] [--existing-host | --no-firewall --no-ssh-hardening --no-auto-updates]
+                       [--backup-time 03:15] [--async]   (--async: runs on the node as a job, see node job)
                        [--prepare | --during-migration]   (fast path for Easypanel: prepare, or init while Easypanel is paused)
                        [--allow-port N] [--ssh-banner | --no-ssh-banner]
   nodusctl node update <name> [--ssh-banner | --no-ssh-banner]                   update nodectl, the guide and agent hints (root)
-  nodusctl node migrate <name> inventory|export|resume|uninstall|import [flags]   Easypanel → nodectl (as root)
+  nodusctl node migrate <name> inventory|export|resume|uninstall|import [flags] [--async]   Easypanel → nodectl (as root)
   nodusctl node job <name> <job-id> [--wait 150]                                 status of an --async root step (init/migrate)
-  nodusctl github connect <name> <app> [--repo owner/name] [--poll-only] [--poll N]
+  nodusctl github connect <name> <app> [--repo owner/name] [--poll-only] [--poll N] [--replace-url <old webhook URL>]
                                                                              set up auto-deploy via webhook with the local gh
                                                                              (read key + webhook; the secret is piped to GitHub)
-  nodusctl github-key <name> <app> [--repo owner/name] [--branch main]           auto-deploy via GitHub Action (alternative)
+  nodusctl github-key <name> <app> [--repo owner/name]                           auto-deploy via GitHub Action (alternative;
+                                                                             the branch is set in the workflow, github/deploy.yml)
   nodusctl env copy <node>/<app>/<KEY> <node>/<app>[/<NEW_KEY>] [--template '…{url}…'] [--force]
                                                                              copy a value between nodes without showing it
   nodusctl app move <app> --from <node> --to <node> [--force] [--keep-source-running] [--no-presync] [--no-dns] [--dns-wait 300] [--handoff 30]
                                                                              move an app with its data (stream via this machine)
   nodusctl <name> backup ls <app>                                               snapshots – also older ones on nodes where the app ran before
-  nodusctl <name> backup restore <app> --from-node <old> [--snapshot <id>] [--only a,b] --confirm <app>
+  nodusctl <name> backup restore <app> --from-node <old> [--snapshot <id>] [--only a,b] [--host <old-hostname>] --confirm <app>
                                                                              restore an older backup from the previous node here
   nodusctl garage-connect <node> --garage <garage-node> [--app garage] [--bucket name] [--force] [--allow-self]
+                       [--keep-daily N] [--keep-weekly N] [--keep-monthly N]
                                                                              backup target = Garage S3 (own bucket + key per node,
                                                                              keys are piped, password via one-time link)
   nodusctl dns-node <name> | --off                                              node with DNS access (LuaDNS/OVH): app move switches
@@ -34,6 +37,9 @@ commands to nodectl on the nodes via SSH (`nctl` is an alias).
   nodusctl mcp [setup | check | url | version | serve --http]                   the Nodus MCP server on this computer: over stdio
                                                                              by default (Claude Code, Codex, Claude Desktop);
                                                                              setup prepares it and prints the client settings
+  nodusctl skill install [--claude] [--codex] [--dir <folder>]                  copy the skill nodus for your agent: Claude Code
+                                                                             (~/.claude/skills/nodus), Codex (~/.agents/skills/nodus);
+                                                                             both without a flag
   nodusctl version
 
 stdin is passed through unchanged (needed for `env set`). Output is always JSON.
@@ -50,6 +56,7 @@ from pathlib import Path
 
 VERSION = "1.0.0"
 HERE = Path(__file__).resolve().parent
+SKILL_DIR = HERE / "skills" / "nodus"   # the skill nodus, in the repository and in the npm package
 CONF = Path(os.environ.get("NCTL_CONFIG", Path.home() / ".config" / "nodectl" / "nodes.json"))
 # `dns switch` step texts that mean a record was switched or removed (nodectl < 1.0 wrote German texts)
 DNS_CHANGED_MARKS = ("→", "deleted", "gelöscht")
@@ -58,7 +65,9 @@ MCP_REQUIREMENT = "mcp>=1.10,<3"
 MCP_VENV = Path(os.environ.get("NODECTL_MCP_VENV", Path.home() / ".nodectl-mcp"))
 # First words that nodusctl handles itself: a node of that name could not be reached
 RESERVED_NODE_NAMES = {"node", "github", "github-key", "env", "dns-node", "dns-ensure", "app", "garage-connect", "all",
-                       "mcp", "version", "help"}
+                       "mcp", "skill", "version", "help"}
+# Where agents read personal skills: Claude Code, and Codex (which reads ~/.agents/skills)
+SKILL_TARGETS = {"claude": "~/.claude/skills/nodus", "codex": "~/.agents/skills/nodus"}
 
 
 def out(obj: dict, code: int = 0) -> int:
@@ -112,8 +121,8 @@ def domain_flag(node: dict) -> list[str]:
 
 
 def skill_tarball() -> str | None:
-    """Pack skill/ next to nodusctl so init/update can install the guide on the node."""
-    d = HERE / "skill"
+    """Pack the skill (skills/nodus/ next to nodusctl) so init/update can install the guide on the node."""
+    d = SKILL_DIR
     if not (d / "SKILL.md").exists():
         return None
     import tarfile
@@ -346,6 +355,20 @@ def dns_ensure(argv: list[str]) -> int:
     return out(res, code)
 
 
+def handoff_minutes(wanted: int, shown: dict | None, doms: list[str]) -> int:
+    """How long the old node forwards an app's domains after a move (minutes, 0 = off). With a DNS node that manages
+    every domain: the wanted time, but at least the old TTL + 5 minutes. When a domain has to be switched by hand (no
+    DNS node, a zone it does not manage, records it could not read): at least 24 hours."""
+    if not wanted:
+        return 0
+    entries = ((shown or {}).get("data") or {}).get("domains") or []
+    switched = {e.get("domain") for e in entries if e.get("managed") and not e.get("error")}
+    if shown is None or not set(doms) <= switched:
+        return max(wanted, 1440)
+    ttls = [3600 if not r.get("ttl") else r["ttl"] for e in entries for r in e.get("records") or [] if r.get("type") in ("A", "AAAA")]
+    return max(wanted, -(-max(ttls, default=0) // 60) + 5)
+
+
 def _move_domains(show: dict) -> list[str]:
     conf = (show.get("data") or {}).get("config") or {}
     http = conf.get("http") or {}
@@ -570,13 +593,11 @@ def app_move(argv: list[str]) -> int:
     dn_name = cfg.get("dns_node") if not keep and "--no-dns" not in argv else None
     dn = cfg["nodes"].get(dn_name) if dn_name else None
     move_doms = _move_domains(show)
-    ttl_info, old_ttl = None, 0
+    ttl_info, dns_shown = None, None
     hmin = int(opts["handoff"]) if str(opts.get("handoff", "")).isdigit() else 30
     if dn and move_doms and hmin:
         # with the handoff the old node serves cached clients (forwarding): no TTL lowering, no waiting
-        _, sh = forward(dn, ["dns", "show", "--domains", ",".join(move_doms)], subprocess.DEVNULL)
-        old_ttl = max(((3600 if (r.get("ttl") or 0) == 0 else r["ttl"]) for d in (sh.get("data") or {}).get("domains") or []
-                       for r in d.get("records") or [] if r.get("type") in ("A", "AAAA")), default=0)
+        _, dns_shown = forward(dn, ["dns", "show", "--domains", ",".join(move_doms)], subprocess.DEVNULL)
     elif dn and move_doms:
         code, tl = forward(dn, ["dns", "ttl", "--domains", ",".join(move_doms), "--ttl", "60"], subprocess.DEVNULL)
         if code == 0:
@@ -720,7 +741,7 @@ def app_move(argv: list[str]) -> int:
     if not keep and move_doms and hmin:  # first: old node passes the domains on (devices with a cached old address)
         _, di = forward(dst, ["ips"], subprocess.DEVNULL)
         d_ips = (di.get("data") or {}).get("ipv4", []) + (di.get("data") or {}).get("ipv6", [])
-        minutes = max(hmin, -(-old_ttl // 60) + 5) if dn else max(hmin, 1440)
+        minutes = handoff_minutes(hmin, dns_shown, move_doms)
         if d_ips:
             code, h = forward(src, ["app", "handoff", app, "--to-ip", ",".join(d_ips), "--minutes", str(minutes)], subprocess.DEVNULL)
             handoff = {"until": (h.get("data") or {}).get("until"), "domains": (h.get("data") or {}).get("domains")} if code == 0 \
@@ -841,7 +862,7 @@ def github_connect(argv: list[str]) -> int:
         m = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$", src.get("repo", ""))
         repo = m.group(1) if m else None
     if not repo:
-        return err("github.connect", "USAGE", "Repo unknown", "--repo owner/name")
+        return err("github.connect", "USAGE", "Repo unknown", "--repo owner/name", exit_code=2)
     steps, warnings = [], []
     # 1. read key for the node (deploy key without write access)
     code, rk = forward(node, ["repokey", app], subprocess.DEVNULL)
@@ -1076,6 +1097,38 @@ def mcp_setup(py: str, server: Path) -> int:
         "check": "nodusctl mcp check"}})
 
 
+def skill_cmd(argv: list[str]) -> int:
+    """`nodusctl skill install`: copies the skill nodus (SKILL.md and its topics) to the folders where agents read
+    personal skills. Run it again after an update of nodusctl; topics that are gone are removed from our own copies."""
+    pos, opts = flags(argv)
+    usage = "nodusctl skill install [--claude] [--codex] [--dir <folder>]"
+    unknown = [a for a in pos[1:] if a not in ("--claude", "--codex")] + [k for k in opts if k != "dir"]
+    if pos[:1] != ["install"] or unknown:
+        return err("skill.install", "USAGE", f"Unknown: {' '.join(unknown)}" if unknown else usage, usage, 2)
+    files = sorted(SKILL_DIR.glob("*.md"))
+    if not (SKILL_DIR / "SKILL.md").exists():
+        return err("skill.install", "NOT_FOUND", f"{SKILL_DIR} holds no skill", "Reinstall nodusctl")
+    chosen = [k for k in SKILL_TARGETS if f"--{k}" in pos]
+    targets = [Path(os.path.expanduser(SKILL_TARGETS[k])) for k in (chosen or ([] if "dir" in opts else SKILL_TARGETS))]
+    if "dir" in opts:
+        targets.append(Path(os.path.expanduser(opts["dir"])))
+    names = {f.name for f in files}
+    for target in targets:
+        if target.resolve() == SKILL_DIR.resolve():
+            return err("skill.install", "USAGE", f"{target} is the skill's own folder", usage, 2)
+        old = target / "SKILL.md"
+        ours = old.exists() and "\nname: nodus\n" in old.read_text(encoding="utf-8", errors="replace")[:400]
+        target.mkdir(parents=True, exist_ok=True)
+        for f in target.glob("*.md") if ours else ():
+            if f.name not in names:
+                f.unlink()
+        for f in files:
+            shutil.copyfile(f, target / f.name)
+    return out({"ok": True, "command": "skill.install", "data": {
+        "installed_to": [str(t) for t in targets], "files": sorted(names), "version": VERSION,
+        "next": "Start a new session of your agent so it finds the skill"}})
+
+
 def main(argv: list[str]) -> int:
     if not argv or argv[0] in ("-h", "--help", "help"):
         return out({"ok": True, "command": "help", "data": {"version": VERSION, "usage": __doc__.strip().splitlines()}})
@@ -1085,6 +1138,8 @@ def main(argv: list[str]) -> int:
         return node_cmd(argv[1:])
     if argv[0] == "mcp":
         return mcp_cmd(argv[1:])
+    if argv[0] == "skill":
+        return skill_cmd(argv[1:])
     if argv[0] == "github-key":
         return github_key(argv[1:])
     if argv[:2] == ["github", "connect"]:

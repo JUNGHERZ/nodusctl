@@ -21,7 +21,7 @@ The first public release. Nodus runs Docker apps on Ubuntu servers for AI agents
 - **Monitoring without a panel:** a status address for Uptime Kuma, UptimeRobot, Better Stack and others (JSON with HTTP 200 or 503) and the same figures for Prometheus.
 - **Migration from Easypanel:** inventory, export, import and uninstall as commands, tried on production servers.
 - **MCP server:** one connector for all nodes, over stdio on your computer (`nodusctl mcp`, set up with `nodusctl mcp setup` for Claude Code, Codex and Claude Desktop) or over HTTP in a container on a node for claude.ai and teams. It reaches the nodes through SSH gateway keys with the scopes `read`, `operate` and `full`, accepts its token as a bearer header, and offers the skill's topics as resources (`nodus://guide/<topic>`).
-- **Skill:** `skill/SKILL.md` and its topics teach Claude Code, Codex and other agents how to run nodes, apps and secrets with Nodus.
+- **Skill and plugin:** the skill `nodus` (`skills/nodus/`) teaches Claude Code, Codex and other agents how to run nodes, apps and secrets with Nodus. `nodusctl skill install` copies it for Claude Code and Codex; in Claude Code, the plugin `nodus` brings the skill and the MCP server in one step (`/plugin install nodus --marketplace JUNGHERZ/nodusctl`).
 - **npm package:** `npm install -g @jungherz-de/nodusctl` brings `nodusctl` (and its short form `nodus`) with the program for the nodes, the MCP server and the skill; it needs Node.js 20 or later and Python 3.9 or later.
 - **Container image** of the MCP server for amd64 and arm64: `ghcr.io/jungherz/nodusctl-mcp`.
 
@@ -35,6 +35,10 @@ Nodus grew out of nodectl, an internal tool, and continues its version 0.12.
 - The MCP server introduces itself as `nodus`, and its resources moved to `nodus://`; the `nodectl://` addresses still work.
 - One version for all parts, kept in the file `VERSION`.
 - Names, keys and paths given to a command are checked more strictly: a trailing line break no longer passes, and `nodusctl node add` refuses node names that are commands of `nodusctl`, such as `mcp` or `all`.
+- `nodusctl node init --existing-host` stops with `NAME_CONFLICT` when a container named `traefik` that Nodus does not manage exists on the server; in nodectl 0.12 this check never matched.
+- Moving apps: `handoff_minutes=0` of the MCP tool `app_move` now turns the forwarding off, as `--handoff 0` of `nodusctl app move` does. When a domain has to be switched by hand (no DNS node, a zone the DNS node does not manage, or records it could not read), the old node forwards it for 24 hours instead of 30 minutes.
+- The status address answers `/status/metrics` with the monitor token in an `Authorization: Bearer` header too, as `/status` did.
+- `USAGE` and `FORBIDDEN` always exit with code 2: `nodusctl github connect` without a known repository and `nodectl firewall sync` without root exited with 1.
 
 [Unreleased]: https://github.com/JUNGHERZ/nodusctl/compare/v1.0.0...HEAD
 [1.0.0]: https://github.com/JUNGHERZ/nodusctl/releases/tag/v1.0.0

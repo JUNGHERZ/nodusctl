@@ -225,7 +225,9 @@ if command -v docker >/dev/null && [[ $EXISTING -eq 0 ]]; then
     exit 1
   fi
 fi
-if command -v docker >/dev/null && docker ps -a --format '{{.Names}} {{.Label "nodectl.system"}}' 2>/dev/null | grep -x "traefik" >/dev/null; then
+# a container named traefik without our label (an empty label prints as "traefik ", so compare the fields)
+if command -v docker >/dev/null && docker ps -a --format '{{.Names}} {{.Label "nodectl.system"}}' 2>/dev/null \
+    | awk '$1 == "traefik" && $2 != "traefik" {f = 1} END {exit !f}'; then
   echo '{"ok":false,"command":"node.init","error":{"code":"NAME_CONFLICT","message":"A container named traefik that nodectl does not manage already exists – nothing was changed.","hint":"Rename or remove that container"}}'
   exit 1
 fi

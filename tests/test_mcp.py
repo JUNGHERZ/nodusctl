@@ -124,5 +124,63 @@ class HttpToken(unittest.TestCase):
         self.assertIn("Nodus", r.json()["result"].get("instructions", ""))
 
 
+@unittest.skipUnless(HAVE_MCP, "Python package mcp is not installed")
+class StatusAddress(unittest.TestCase):
+    """The status address for monitoring services: its own token in the path or as a Bearer header."""
+    MONITOR = "monitor-token-0123456789abcdefghijkl"
+
+    @classmethod
+    def setUpClass(cls):
+        from starlette.testclient import TestClient
+        m = server()
+        (TMP / "monitor-token").write_text(cls.MONITOR + "\n")
+        cls.saved = m.monitor_snapshot, m.monitor_prometheus
+        m.monitor_snapshot = lambda cfg: {"ok": False, "nodes": {}}  # no SSH in tests: one problem, so 503
+        m.monitor_prometheus = lambda snap: "nodus_up 1\n"
+        cls.m = m
+        # without `with`: no lifespan, so the MCP session manager (one run per server with SDK 1.x) stays untouched;
+        # the status address is answered before it
+        cls.client = TestClient(m.http_app(m.load_config()))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.m.monitor_snapshot, cls.m.monitor_prometheus = cls.saved
+        (TMP / "monitor-token").unlink()
+
+    def test_json_and_prometheus(self):
+        bearer = {"Authorization": f"Bearer {self.MONITOR}"}
+        for path, headers in ((f"/status/{self.MONITOR}", {}), ("/status", bearer)):
+            with self.subTest(path=path):
+                r = self.client.get(path, headers=headers)
+                self.assertEqual((r.status_code, r.json()["ok"]), (503, False))
+        for path, headers in ((f"/status/{self.MONITOR}/metrics", {}), ("/status/metrics", bearer)):
+            with self.subTest(path=path):
+                r = self.client.get(path, headers=headers)
+                self.assertEqual((r.status_code, r.text), (200, "nodus_up 1\n"))
+
+    def test_wrong_token(self):
+        for path, headers in (("/status/metrics", {}), ("/status", {"Authorization": f"Bearer {TOKEN}"}),
+                              ("/status/metrics", {"Authorization": "Bearer metrics"}), ("/status/nope/metrics", {})):
+            with self.subTest(path=path, headers=headers):
+                self.assertEqual(self.client.get(path, headers=headers).status_code, 404)
+
+
+@unittest.skipUnless(HAVE_MCP, "Python package mcp is not installed")
+class Move(unittest.TestCase):
+    def test_handoff_minutes(self):
+        """After a move the old node forwards the domains: 0 = off; 24 h when a domain must be switched by hand."""
+        HANDOFF = server()._handoff_minutes
+
+        def shown(*entries):
+            return {"ok": True, "data": {"domains": list(entries)}}
+        a = {"domain": "a.example.com", "managed": True, "records": [{"type": "A", "ttl": 3600}]}
+        b = {"domain": "b.example.com", "managed": True, "records": [{"type": "AAAA", "ttl": 0}]}
+        doms = ["a.example.com", "b.example.com"]
+        self.assertEqual(HANDOFF(0, shown(a, b), doms), 0)
+        self.assertEqual(HANDOFF(30, None, doms), 1440)
+        self.assertEqual(HANDOFF(30, shown(a, b), doms), 65)
+        self.assertEqual(HANDOFF(30, shown(a, {"domain": "b.example.com", "managed": False}), doms), 1440)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -6,6 +6,9 @@ commands `nodusctl` and its short form `nodus`. Without npm: run `./nodusctl` fr
 The node list is `~/.config/nodectl/nodes.json` (`NCTL_CONFIG` picks another file).
 Python versions: the client needs 3.9 or later; `nodectl` on the node needs 3.10 or later (standard library only; on
 3.10 also `python3-tomli`, which `init` installs); the local MCP server needs 3.10 or later (`mcp.md`).
+This skill comes with the package: `nodusctl skill install` copies it for Claude Code (`~/.claude/skills/nodus`) and
+Codex (`~/.agents/skills/nodus`), `--claude`, `--codex` or `--dir <folder>` for one place. In Claude Code, the plugin
+`nodus` brings the skill and the MCP server in one step (`mcp.md`).
 
 ## New server (fresh Ubuntu 22.04 or 24.04)
 1. The user needs root access with an SSH key. Different port (port forwarding, external firewall): give the port

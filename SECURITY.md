@@ -38,7 +38,7 @@ Out of scope:
 - Give each agent and the MCP server a gateway key of the smallest scope that does the job: `read` to watch, `operate` to run apps. `full` adds commands that print secret values; it is meant for a person, not for an agent.
 - Let people enter secrets through one-time links. Agents see keys and fingerprints, generate random values on the node and copy values between nodes without seeing them.
 - Root steps (`nodusctl node init`, `node update`, `node migrate`) run only from your own computer, with your own SSH key. Neither the gateway nor the MCP server can run them.
-- Keep the MCP server's token out of repositories and chats. Clients that can send headers, such as Claude Code and Codex, send it as `Authorization: Bearer <token>` from an environment variable; only connectors that accept nothing but a URL carry it in the address. A token that may have leaked is replaced at once (see [skill/mcp.md](skill/mcp.md)).
+- Keep the MCP server's token out of repositories and chats. Clients that can send headers, such as Claude Code and Codex, send it as `Authorization: Bearer <token>` from an environment variable; only connectors that accept nothing but a URL carry it in the address. A token that may have leaked is replaced at once (see [skills/nodus/mcp.md](skills/nodus/mcp.md)).
 - Write the rules of a node down with `nodectl rules set`: agents read them first and give them precedence.
 
 [SPEC.md](SPEC.md) describes the security model in detail.

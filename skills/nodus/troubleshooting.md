@@ -11,22 +11,26 @@ first and suggest the `fix`. Then look closer with `status`, `app show`, `logs -
 | `CONFIRM_INVALID` / `CONFIRM_MISMATCH` | MCP: token expired, already used or parameters changed → get a new preview |
 | `NOT_FOUND` | app/node/job/snapshot unknown → `apps_list` / `nodusctl node ls` / `job ls` |
 | `CONFLICT` | a rule is violated or another operation of the same app is running → read the message; if locked, wait briefly |
-| `FORBIDDEN` | the gateway key isn't allowed to do this (scope) → don't work around it; name the nodusctl way or another scope |
+| `FORBIDDEN` | the gateway key may not do this (its scope, a shell command, `guide --install`), or `nodectl_read` got a command that changes something → don't work around it; name the nodusctl way or another scope |
 | `SSH_FAILED` / `TIMEOUT` | node not reachable → check host/port/key (`nodusctl mcp check`, connector: `nodes_list(check=true)`); run long tasks as jobs |
 | `NOT_CONFIGURED` | e.g. `link_domain` or backup target missing → `setup.md` / `move-backup.md` |
 | `BUILD_FAILED`, `GIT_FAILED` | build/clone → show the output; private repo? `repokey` registered? branch/path right? |
 | `HOOK_FAILED` | `pre_deploy` failed, the old version keeps running → read the hook output |
-| `APPLY_FAILED` | the container doesn't start → `logs`; often a missing `.env` value (`env check`) or a wrong `[http] port` |
+| `APPLY_FAILED` | `docker compose up` failed → read the message: often an image that can't be pulled, a port that is taken or a wrong mount |
+| `NOT_RUNNING` | the container doesn't start or doesn't stay up → `logs`; often a missing `.env` value (`env check`) or a wrong `[http] port` |
 | `ADOPT_FAILED` | adoption rolled back, the old container runs again → the cause is in the message, do nothing more |
 | `CERTS_REJECTED` | Traefik didn't accept imported certificates → the old state has been restored |
 | `BACKUP_UNREACHABLE` / `BACKUP_FAILED` / `RESTORE_FAILED` | check the target and access: `backup target test` |
-| `REGISTRY_ERROR` | registry for `app outdated` not reachable or rate limit → try again later |
-| `DISK_LOW` | not enough space → `metrics` (`docker.disk.*.reclaimable_bytes`), have old images/exports cleaned up |
+| `BACKUP_PARTIAL` | `backup run`: some apps failed → `data.errors` names them, `data.results` the apps that were backed up |
+| `DISK_LOW` | migration export: not enough space → `metrics` (`docker.disk.*.reclaimable_bytes`), have old images/exports cleaned up |
 | `NOT_IMPLEMENTED` | planned, not there yet → say so, don't rebuild it by hand with Docker |
+
+`app outdated` has no error code for registries: an app with `status` `unknown` carries the reason in `error`
+(registry not reachable, rate limit) → try again later.
 
 ## Warnings (warnings[].code)
 `PORT_PUBLIC` (port without `host_ip` = reachable from the internet), `ENV_INCOMPLETE`, `PRIVILEGED`, `APP_DOWN`,
-`TRAEFIK_DOWN`, `CERT_EXPIRING`, `PROXY_TARGET_UNREACHABLE`, `BACKUP_NOT_CONFIGURED|NEVER|STALE|FAILED|PARTIAL`,
+`TRAEFIK_DOWN`, `CERT_EXPIRING`, `PROXY_TARGET_UNREACHABLE`, `DISK_LOW` (under 10 % free), `BACKUP_NOT_CONFIGURED|NEVER|STALE|FAILED`,
 `UPDATE_AVAILABLE`, `MAJOR_VERSION_AVAILABLE`, `NO_BACKUP_BEFORE_UPDATE`, `WATCHDOG_GAVE_UP`, `SECRET_REVEALED`.
 Metrics: `CPU_HIGH`, `CPU_STEAL_HIGH` (a problem at the VPS provider), `MEMORY_HIGH`, `SWAP_HIGH`, `DISK_HIGH`,
 `CONTAINER_OOM_KILLED` / `CONTAINER_MEMORY_NEAR_LIMIT` (raise `[resources] memory` or look for a leak),

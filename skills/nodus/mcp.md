@@ -8,12 +8,17 @@ The server's name is `nodus`; the tool names stayed the same when nodectl became
 `nodusctl mcp setup` suggests), Claude Code shows the tools as `mcp__nodus__<tool>`, e.g. `mcp__nodus__node_status`.
 A connector that the user named differently in claude.ai keeps that name there.
 
+**Claude Code plugin:** `/plugin install nodus --marketplace JUNGHERZ/nodusctl` brings this skill and the local server
+(variant A) in one step; it starts `nodusctl mcp`, so nodusctl must be installed and on the PATH. Its tools appear as
+`mcp__plugin_nodus_nodus__<tool>`. Use the plugin or `claude mcp add nodus …`, not both. Codex and other agents get the
+skill with `nodusctl skill install` (`~/.claude/skills/nodus`, `~/.agents/skills/nodus`).
+
 ## Variants
 | | A: local (stdio) | B: on a server (HTTP) |
 |---|---|---|
 | For | Claude Code, Codex, Claude Desktop on your computer | claude.ai (web, mobile), teams, several devices |
 | Access to nodes | your nodusctl node list + your SSH key | its own key, registered on each node as a **gateway key** |
-| Installation | `nodusctl mcp setup` → settings for each client | as root: `bash mcp/install-mcp.sh --domain mcp.<domain>` |
+| Installation | the Claude Code plugin `nodus`, or `nodusctl mcp setup` → settings for each client | as root: `bash mcp/install-mcp.sh --domain mcp.<domain>` |
 | Open port | none | only through Traefik/HTTPS, access with a token |
 
 **A (local):** `nodusctl mcp` runs the server over stdio in a Python environment of its own (`~/.nodectl-mcp`; the
@@ -41,7 +46,7 @@ network.
 
 ## Installation B (root step, only with the user's OK)
 1. DNS: `mcp.<domain>` → server.
-2. Files onto the server (the nodusctl repository, folders `mcp/` and `skill/`), then
+2. Files onto the server (the nodusctl repository, folders `mcp/` and `skills/`), then
    `bash mcp/install-mcp.sh --domain mcp.<domain> [--docker] [--scope operate]`.
 3. The user reads the connector URL themselves: `cat /etc/nodectl-mcp/connector-url` (contains the token – secret).
    In Claude: Settings → Connectors → Add custom connector → URL.

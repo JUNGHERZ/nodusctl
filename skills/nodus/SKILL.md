@@ -15,8 +15,9 @@ on errors read `error.code` and `error.hint`, and tell the user about `warnings`
 
 ## Choose the access path
 1. **MCP connector** (tools such as `nodes_list`, `node_status`, `app_run`): preferred. Every tool takes `node`.
-   Claude Code shows the tools as `mcp__nodus__<tool>` (e.g. `mcp__nodus__node_status`); in claude.ai the connector
-   keeps the name the user gave it.
+   Claude Code shows the tools as `mcp__nodus__<tool>` (e.g. `mcp__nodus__node_status`), or as
+   `mcp__plugin_nodus_nodus__<tool>` when they come with the Nodus plugin; in claude.ai the connector keeps the name
+   the user gave it.
 2. **Shell with `nodusctl`** (Claude Code, Codex, Claude Desktop with a project folder): `nodusctl <node> <command …>`,
    `nodusctl all <command>`. Installed with `npm install -g @jungherz-de/nodusctl` (short form `nodus`), or run
    `./nodusctl` in a checkout of the repository, where the old name `nctl` still works as an alias.
@@ -81,8 +82,8 @@ Read first, then change: `status` → `app show`/`plan` → change → `status`/
 
 ## Topics in detail
 Read the matching file when you need it. If it isn't next to this file: MCP resource `nodus://guide/<topic>` (the
-old `nodectl://guide/<topic>` still works), `nodectl guide <topic>` on a node, or `skill/<topic>.md` in the nodusctl
-repository or npm package.
+old `nodectl://guide/<topic>` still works), `nodectl guide <topic>` on a node, or `skills/nodus/<topic>.md` in the
+nodusctl repository or npm package.
 
 | File | When |
 |---|---|

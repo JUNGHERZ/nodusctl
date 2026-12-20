@@ -41,13 +41,14 @@ Secrets go by one-time link, by stdin or from node to node (`nodusctl env copy`)
 ```bash
 nodusctl mcp setup                            # prepares the MCP server and prints the settings for each client
 claude mcp add nodus -- nodusctl mcp          # Claude Code
+nodusctl skill install                        # the skill for Claude Code and Codex
 ```
 
-For Codex, `nodusctl mcp setup` prints the lines for `~/.codex/config.toml`. The server runs on your computer over stdio, uses your node list and your SSH access, and needs Python 3.10 or later; its first start installs the MCP SDK into `~/.nodectl-mcp`. For claude.ai, or for a team, the same server runs on a node behind HTTPS with a token of its own: see the [MCP guide](https://github.com/JUNGHERZ/nodusctl/blob/main/skill/mcp.md).
+In Claude Code, the plugin `nodus` brings the skill and the server in one step: `/plugin install nodus --marketplace JUNGHERZ/nodusctl`. For Codex, `nodusctl mcp setup` prints the lines for `~/.codex/config.toml`, and `nodusctl skill install` puts the skill into `~/.agents/skills/nodus`. The server runs on your computer over stdio, uses your node list and your SSH access, and needs Python 3.10 or later; its first start installs the MCP SDK into `~/.nodectl-mcp`. For claude.ai, or for a team, the same server runs on a node behind HTTPS with a token of its own: see the [MCP guide](https://github.com/JUNGHERZ/nodusctl/blob/main/skills/nodus/mcp.md).
 
 ## For agents
 
-The package carries the Nodus skill in `skill/` (`SKILL.md` and its topics). `nodusctl <node> describe` lists every command of a node with its arguments and flags.
+The package carries the Nodus skill in `skills/nodus/` (`SKILL.md` and its topics); `nodusctl skill install` copies it to where your agent reads skills. `nodusctl <node> describe` lists every command of a node with its arguments and flags.
 
 ## More
 
