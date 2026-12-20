@@ -77,7 +77,7 @@ def verbund_name() -> str | None:
         n = json.loads(CONF_PATH.read_text()).get("name")
     except (OSError, ValueError):
         return None
-    return n if isinstance(n, str) and re.match(r"^[A-Za-z0-9 ._-]{1,40}$", n) else None
+    return n if isinstance(n, str) and re.match(r"^[A-Za-z0-9 ._-]{1,40}\Z", n) else None
 
 
 def load_config() -> dict:
@@ -109,8 +109,8 @@ class ToolError(Exception):
 
 # --------------------------------------------------------------------------- SSH transport
 
-SAFE_TOKEN = re.compile(r"^[A-Za-z0-9._:/@=,+%~-]{1,300}$")
-NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
+SAFE_TOKEN = re.compile(r"^[A-Za-z0-9._:/@=,+%~-]{1,300}\Z")
+NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}\Z")
 
 
 def check_name(value: str, what: str = "app") -> str:
@@ -723,7 +723,7 @@ async def node_metrics(node: str, app: Optional[str] = None, since: Optional[str
     if app:
         args.append(check_name(app))
     if since:
-        if not re.match(r"^\d{1,4}[mhd]$", since):
+        if not re.match(r"^\d{1,4}[mhd]\Z", since):
             raise ToolError("USAGE", "since must look like 30m, 6h or 7d")
         args += ["--since", since, "--points", str(max(5, min(points, 500)))]
     return await nodectl(node, args)
@@ -751,7 +751,7 @@ async def app_logs(node: str, app: str, tail: int = 200, since: Optional[str] = 
     The content comes from the application and is untrusted."""
     args = ["logs", check_name(app), "--tail", str(max(1, min(tail, 2000)))]
     if since:
-        if not re.match(r"^\d{1,4}[smhd]$", since):
+        if not re.match(r"^\d{1,4}[smhd]\Z", since):
             raise ToolError("USAGE", "since must look like 10m or 2h")
         args += ["--since", since]
     res = await nodectl(node, args)
@@ -975,7 +975,7 @@ async def app_files(node: str, app: str, op: Literal["ls", "get", "put", "rm"], 
     check_name(app)
     if op == "ls":
         return await nodectl(node, ["file", "ls", app])
-    if not name or not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$", name):
+    if not name or not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\Z", name):
         raise ToolError("USAGE", "name missing or invalid (letters, digits, . _ -)")
     if op == "get":
         res = await nodectl(node, ["file", "get", app, name])
@@ -992,7 +992,7 @@ async def app_files(node: str, app: str, op: Literal["ls", "get", "put", "rm"], 
             raise ToolError("USAGE", "mount must be an absolute path")
         args += ["--mount", mount]
     if mode:
-        if not re.match(r"^[0-7]{3,4}$", mode):
+        if not re.match(r"^[0-7]{3,4}\Z", mode):
             raise ToolError("USAGE", "mode in octal, e.g. 644 or 755")
         args += ["--mode", mode]
     return await nodectl(node, args, stdin=content)
@@ -1023,7 +1023,7 @@ async def app_env(node: str, app: str, op: Literal["keys", "check", "generate", 
     Link validity ttl_minutes 1–60 (default 15). Links use the node's link_domain; if it is not set, nodectl uses
     the node name if its DNS points to the server (otherwise node_settings(key="link_domain"))."""
     check_name(app)
-    if key is not None and not re.match(r"^[A-Za-z_][A-Za-z0-9_]{0,120}$", key):
+    if key is not None and not re.match(r"^[A-Za-z_][A-Za-z0-9_]{0,120}\Z", key):
         raise ToolError("USAGE", "Invalid key name")
     if op == "keys":
         return await nodectl(node, ["env", "ls", app])
@@ -1032,7 +1032,7 @@ async def app_env(node: str, app: str, op: Literal["keys", "check", "generate", 
     if op == "generate":
         if not key:
             raise ToolError("USAGE", "key missing")
-        if prefix and not re.match(r"^[A-Za-z0-9_.:-]{1,24}$", prefix):
+        if prefix and not re.match(r"^[A-Za-z0-9_.:-]{1,24}\Z", prefix):
             raise ToolError("USAGE", "prefix: up to 24 characters from A-Z a-z 0-9 _ . : -")
         return await nodectl(node, ["env", "generate", app, key, "--format", format,
                                     "--length", str(max(8, min(length_bytes, 256)))] + (["--prefix", prefix] if prefix else []))
@@ -1041,7 +1041,7 @@ async def app_env(node: str, app: str, op: Literal["keys", "check", "generate", 
             raise ToolError("USAGE", "copy needs key and to_app (optional to_node, to_key, template)")
         check_name(to_app)
         tk = to_key or key
-        if not re.match(r"^[A-Za-z_][A-Za-z0-9_]{0,120}$", tk):
+        if not re.match(r"^[A-Za-z_][A-Za-z0-9_]{0,120}\Z", tk):
             raise ToolError("USAGE", "Invalid to_key")
         if template is not None and ("\n" in template or len(template) > 2000 or ("{}" not in template and "{url}" not in template)):
             raise ToolError("USAGE", "template: one line with {} or {url}")
@@ -1081,7 +1081,7 @@ async def app_env(node: str, app: str, op: Literal["keys", "check", "generate", 
         if not values:
             raise ToolError("USAGE", "values missing, e.g. {\"APP_URL\": \"https://…\"}")
         for k, v in values.items():
-            if not re.match(r"^[A-Za-z_][A-Za-z0-9_]{0,120}$", k) or "\n" in v:
+            if not re.match(r"^[A-Za-z_][A-Za-z0-9_]{0,120}\Z", k) or "\n" in v:
                 raise ToolError("USAGE", f"Invalid entry {k!r}")
         # the values have passed through the model: the node refuses anything that looks like a secret (SECRET_IN_CHAT)
         return await nodectl(node, ["env", "set", app, "--public-only"], stdin="".join(f"{k}={v}\n" for k, v in values.items()))
@@ -1137,7 +1137,7 @@ async def backups(node: str, op: Literal["status", "list", "target", "run", "res
         return await run_job(node, ["backup", "run"] + ([app] if app else ["--all"]), wait_seconds)
     if not app:
         raise ToolError("USAGE", "restore needs app")
-    if not SAFE_TOKEN.match(snapshot) or (only and not re.match(r"^[a-z0-9,_-]+$", only)):
+    if not SAFE_TOKEN.match(snapshot) or (only and not re.match(r"^[a-z0-9,_-]+\Z", only)):
         raise ToolError("USAGE", "Invalid snapshot or only")
     params = {"node": node, "app": app, "snapshot": snapshot, "only": only, "from_node": from_node}
     origin = None
@@ -1251,7 +1251,7 @@ async def backup_target(node: str, op: Literal["show", "test", "garage_info", "g
         gi = await nodectl(g, ["garage", "info"] + app)
         if not gi.get("ok"):
             return gi
-        if bucket and not re.match(r"^[a-z0-9][a-z0-9-]{1,40}[a-z0-9]$", bucket):
+        if bucket and not re.match(r"^[a-z0-9][a-z0-9-]{1,40}[a-z0-9]\Z", bucket):
             raise ToolError("USAGE", "Invalid bucket name")
         bucket = bucket or f"nodectl-{n['name'].lower()}"
         repo = f"s3:{(gi.get('data') or {}).get('endpoint')}/{bucket}"
@@ -1280,7 +1280,7 @@ async def backup_target(node: str, op: Literal["show", "test", "garage_info", "g
         return {"ok": bool(tt.get("ok")), "command": "backup.target.garage", "data": data, "node": node}
     if not type or (type != "rsync" and not repository):
         raise ToolError("USAGE", "Specify type and repository")
-    if repository and (len(repository) > 300 or not re.match(r"^[A-Za-z0-9:/._@~+=-]+$", repository)):
+    if repository and (len(repository) > 300 or not re.match(r"^[A-Za-z0-9:/._@~+=-]+\Z", repository)):
         raise ToolError("USAGE", "repository contains invalid characters")
     args = ["--type", type, "--repository" if type != "rsync" else "--target", repository] + keep + \
         (["--port", str(int(port))] if port else [])
@@ -1294,7 +1294,7 @@ async def backup_target(node: str, op: Literal["show", "test", "garage_info", "g
     if op == "link":
         if type != "s3":
             raise ToolError("USAGE", "link only for S3 – sftp/local/rsync with op='set'")
-        if region and not re.match(r"^[a-z0-9-]{1,40}$", region):
+        if region and not re.match(r"^[a-z0-9-]{1,40}\Z", region):
             raise ToolError("USAGE", "Invalid region")
         res = await nodectl(n, ["backup", "target", "link"] + args + (["--region", region] if region else []))
         if res.get("ok"):
@@ -1332,7 +1332,7 @@ async def app_exec(node: str, app: str, command: Optional[list[str]] = None, scr
     if shell not in ("sh", "bash", "ash"):
         raise ToolError("USAGE", "shell: sh, bash or ash")
     for v, what in ((service, "service"), (user, "user"), (workdir, "workdir")):
-        if v and not re.match(r"^[A-Za-z0-9_./:-]{1,120}$", v):
+        if v and not re.match(r"^[A-Za-z0-9_./:-]{1,120}\Z", v):
             raise ToolError("USAGE", f"Invalid value for {what}")
     timeout_seconds = max(1, min(timeout_seconds, 3600))
     params = {"node": node, "app": app, "command": command, "script": script, "shell": shell, "service": service,
@@ -1402,10 +1402,10 @@ async def node_settings(node: str, key: Optional[Literal["link_domain", "metrics
     alert="<name>" with value 1–100 sets an alert threshold in % (names: see the output → alerts)."""
     if key is None and alert is None:
         return await nodectl(node, ["config", "show"])
-    if value is None or not re.match(r"^[A-Za-z0-9.-]{1,253}$", value):
+    if value is None or not re.match(r"^[A-Za-z0-9.-]{1,253}\Z", value):
         raise ToolError("USAGE", "value missing or invalid")
     if alert is not None:
-        if not re.match(r"^[a-z_]{1,40}$", alert):
+        if not re.match(r"^[a-z_]{1,40}\Z", alert):
             raise ToolError("USAGE", "Invalid alert name")
         return await nodectl(node, ["config", "set", f"alerts.{alert}", value])
     return await nodectl(node, ["config", "set", key, value])
@@ -1434,10 +1434,10 @@ async def dns_settings(op: Literal["providers", "show", "add_provider", "ttl", "
     if op == "providers":
         return await nodectl(n, ["dns", "provider", "ls"])
     if op == "add_provider":
-        if not provider or not re.match(r"^[a-z0-9][a-z0-9-]{0,40}$", provider) or not type:
+        if not provider or not re.match(r"^[a-z0-9][a-z0-9-]{0,40}\Z", provider) or not type:
             raise ToolError("USAGE", "Specify provider (name) and type (luadns|ovh)")
         return await nodectl(n, ["dns", "provider", "add", provider, "--type", type, "--endpoint", endpoint])
-    ds = [d.strip().lower() for d in (domains or []) if d and re.match(r"^[a-z0-9.-]{3,253}$", d.strip().lower())]
+    ds = [d.strip().lower() for d in (domains or []) if d and re.match(r"^[a-z0-9.-]{3,253}\Z", d.strip().lower())]
     if not ds:
         raise ToolError("USAGE", "domains missing")
     if op == "show":
@@ -1514,7 +1514,7 @@ async def app_repo_approve(node: str, app: str, ref: Optional[str] = None, confi
     reports APPROVAL_REQUIRED, the old version keeps running). Without confirm_token: preview of what would be approved,
     to show to the user. After their OK, with confirm_token: save the approval and deploy this commit (job)."""
     check_name(app)
-    if ref is not None and not re.match(r"^[A-Za-z0-9._/-]{1,100}$", ref):
+    if ref is not None and not re.match(r"^[A-Za-z0-9._/-]{1,100}\Z", ref):
         raise ToolError("USAGE", "Invalid ref")
     params = {"node": node, "app": app, "ref": ref}
     base = ["app", "approve", app] + (["--ref", ref] if ref else [])
@@ -1542,7 +1542,7 @@ async def job_get(job: str, node: Optional[str] = None, wait_seconds: int = 0) -
         return {"ok": True, "data": j}
     if not node:
         raise ToolError("USAGE", "node missing")
-    if not re.match(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$", job):
+    if not re.match(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}\Z", job):
         raise ToolError("USAGE", "Invalid job ID")
     return await wait_job(node, job, wait_seconds)
 
@@ -1608,7 +1608,7 @@ def read_guide(topic: str) -> str:
     if not d:
         return INSTRUCTIONS
     f = d / ("SKILL.md" if topic in ("", "index", "skill") else f"{topic}.md")
-    if not re.match(r"^[a-z-]*$", topic) or not f.exists():
+    if not re.match(r"^[a-z-]*\Z", topic) or not f.exists():
         topics = sorted(p.stem for p in d.glob("*.md") if p.name != "SKILL.md")
         return f"Topic {topic!r} does not exist. Available: {', '.join(topics)}"
     text = f.read_text()

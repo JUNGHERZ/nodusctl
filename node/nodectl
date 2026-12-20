@@ -26,8 +26,8 @@ from pathlib import Path
 
 VERSION = "0.12.2"
 ROOT = Path(os.environ.get("NODECTL_ROOT", "/opt/nodectl"))
-APP_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
-KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
+APP_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}\Z")
+KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}\Z")
 
 EXIT_OK, EXIT_ERR, EXIT_USAGE, EXIT_CONFIRM = 0, 1, 2, 3
 # state "stopped" of an app that `app move` is preparing on its target node; nodectl < 1.0 wrote the German value
@@ -390,8 +390,8 @@ ENGINES = {  # image prefix -> default data mount, keys the image needs
 TYPES = ("dockerfile", "image", "compose", "database", "proxy", "redirect")
 TRIGGERS = ("manual", "webhook", "poll")
 NO_CONTAINER = ("proxy", "redirect")   # routed by Traefik's file provider only
-REF_RE = re.compile(r"^[A-Za-z0-9._/-]{1,100}$")
-SHA_RE = re.compile(r"^[0-9a-f]{7,40}$")
+REF_RE = re.compile(r"^[A-Za-z0-9._/-]{1,100}\Z")
+SHA_RE = re.compile(r"^[0-9a-f]{7,40}\Z")
 
 
 def engine_of(cfg: dict) -> tuple[str | None, tuple]:
@@ -406,7 +406,7 @@ def domains_of(cfg: dict) -> list[str]:
     return [d for d in ds if d]
 
 
-HOST_RE = re.compile(r"^(?=.{1,253}$)(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+HOST_RE = re.compile(r"^(?=.{1,253}\Z)(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\Z")
 TO_RE = re.compile(r"^https?://[a-z0-9.-]+(:\d{1,5})?(/[^\s`'\"\\]*)?$", re.I)
 
 
@@ -480,7 +480,7 @@ def docker_volume_name(app: str, v: dict) -> str:
     return v.get("docker_name") or f"nc-{app}-{v['name']}"
 
 
-SAFE_PATH_RE = re.compile(r"^/[A-Za-z0-9._/@+ -]{0,250}$")  # container paths that end up in helper shell commands
+SAFE_PATH_RE = re.compile(r"^/[A-Za-z0-9._/@+ -]{0,250}\Z")  # container paths that end up in helper shell commands
 
 
 def validate_app(app: str, cfg: dict) -> list[dict]:
@@ -806,7 +806,7 @@ def port_span(v) -> tuple[int, int]:
         raise ValueError(v)
     if isinstance(v, int):
         return v, v
-    m = re.match(r"^\s*(\d{1,5})\s*-\s*(\d{1,5})\s*$", str(v))
+    m = re.match(r"^\s*(\d{1,5})\s*-\s*(\d{1,5})\s*\Z", str(v))
     if m:
         return int(m.group(1)), int(m.group(2))
     if str(v).strip().isdigit():
@@ -1081,7 +1081,7 @@ def toml_value(v) -> str:
 
 
 def toml_key(k: str) -> str:
-    return k if re.match(r"^[A-Za-z0-9_-]+$", k) else json.dumps(k)
+    return k if re.match(r"^[A-Za-z0-9_-]+\Z", k) else json.dumps(k)
 
 
 def dump_app(cfg: dict) -> str:
@@ -1426,7 +1426,7 @@ def env_is_public(key: str, value: str, cfg: dict) -> bool:
         return False
     if key in (envc.get("public") or []):
         return True
-    if re.match(r"^(true|false|yes|no|on|off|\d{1,9})$", value, re.I) and \
+    if re.match(r"^(true|false|yes|no|on|off|\d{1,9})\Z", value, re.I) and \
             re.search(r"(_TTL|_DAYS|_HOURS|_MINUTES|_SECONDS|_MS|_MAX|_MIN|_MB|_KB|_SIZE|_COUNT|_LIMIT|_ENABLED|_DISABLED|"
                       r"_TIMEOUT|_INTERVAL|_SEATS|_PORT|_LENGTH)(_[A-Z]+)?$", key, re.I):
         return True  # durations, limits, switches – even when the name mentions TOKEN or SESSION
@@ -1436,7 +1436,7 @@ def env_is_public(key: str, value: str, cfg: dict) -> bool:
         return False
     compact = re.sub(r"[\s./:_@,;=-]", "", value)
     if len(compact) >= 20 and re.search(r"\d", compact) and re.search(r"[a-zA-Z]", compact) and " " not in value \
-            and "://" not in value and not re.match(r"^[0-9a-f]{40}$", value):  # long random-looking string
+            and "://" not in value and not re.match(r"^[0-9a-f]{40}\Z", value):  # long random-looking string
         return False
     return True
 
@@ -1517,7 +1517,7 @@ def parse_gen_spec(spec) -> tuple[str, int | None, str]:
         raise Fail("USAGE", f"Unknown format {fmt!r}", " | ".join(GEN_FORMATS), EXIT_USAGE)
     if n is not None and not (isinstance(n, int) and 8 <= n <= 256):
         raise Fail("USAGE", "Length/bytes 8–256", None, EXIT_USAGE)
-    if not re.match(r"^[A-Za-z0-9_.:-]{0,24}$", str(prefix)):
+    if not re.match(r"^[A-Za-z0-9_.:-]{0,24}\Z", str(prefix)):
         raise Fail("USAGE", "Prefix: up to 24 characters from A-Z a-z 0-9 _ . : -", None, EXIT_USAGE)
     return fmt, n, str(prefix)
 
@@ -1948,7 +1948,7 @@ def cmd_app_exec(args, opts):
     for flag in ("user", "workdir"):
         v = opts.get(flag)
         if isinstance(v, str):
-            if not re.match(r"^[A-Za-z0-9_./:-]{1,120}$", v):
+            if not re.match(r"^[A-Za-z0-9_./:-]{1,120}\Z", v):
                 raise Fail("USAGE", f"Invalid value for --{flag}", None, EXIT_USAGE)
             extra += [f"--{flag}", v]
     base = compose_cmd(app, cfg)
@@ -2466,7 +2466,7 @@ def cmd_volume_ls(args, opts):
 def cmd_volume_add(args, opts):
     app, name = _arg(args, 0, "app"), _arg(args, 1, "name")
     cfg = load_app(app)
-    if not re.match(r"^[a-z0-9][a-z0-9_-]{0,39}$", name):
+    if not re.match(r"^[a-z0-9][a-z0-9_-]{0,39}\Z", name):
         raise Fail("USAGE", "Volume-Name: a-z, 0-9, '-', '_'", None, EXIT_USAGE)
     if any(v["name"] == name for v in cfg.get("volume", [])):
         raise Fail("CONFLICT", f"Volume {name!r} already exists in {app}")
@@ -2518,7 +2518,7 @@ def cmd_port_ls(args, opts):
 
 def _parse_port_spec(spec: str) -> dict:
     """[host_ip:]published:target[/proto] – published/target also as range 10000-10100"""
-    m = re.match(r"^(?:(\d{1,3}(?:\.\d{1,3}){3}):)?(\d{1,5}(?:-\d{1,5})?):(\d{1,5}(?:-\d{1,5})?)(?:/(tcp|udp))?$", spec or "")
+    m = re.match(r"^(?:(\d{1,3}(?:\.\d{1,3}){3}):)?(\d{1,5}(?:-\d{1,5})?):(\d{1,5}(?:-\d{1,5})?)(?:/(tcp|udp))?\Z", spec or "")
     if not m:
         raise Fail("USAGE", f"Invalid port spec {spec!r}", "Format: [127.0.0.1:]5432:5432[/tcp] or 10000-10100:10000-10100/udp", EXIT_USAGE)
     ip, pub, tgt, proto = m.groups()
@@ -2676,7 +2676,7 @@ def cmd_firewall_sync(args, opts):
 
 # --------------------------------------------------------------------------- commands: files (config files, start scripts)
 
-FILE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+FILE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
 
 
 def cmd_file_put(args, opts):
@@ -2791,7 +2791,7 @@ def cmd_deploykey_add(args, opts):
     app = _arg(args, 0, "app")
     load_app(app)
     pub = sys.stdin.read().strip() if not sys.stdin.isatty() else ""
-    if not re.match(r"^(ssh-ed25519|ecdsa-sha2-nistp\d+|ssh-rsa) [A-Za-z0-9+/=]+( .*)?$", pub):
+    if not re.match(r"^(ssh-ed25519|ecdsa-sha2-nistp\d+|ssh-rsa) [A-Za-z0-9+/=]+( .*)?\Z", pub):
         raise Fail("USAGE", "Public SSH key expected via stdin", "nodusctl github-key <node> <app> handles this", EXIT_USAGE)
     keytype, blob = pub.split()[:2]
     ak = _authorized_keys()
@@ -2847,7 +2847,7 @@ GATEWAY_FULL_ONLY = {"env get", "backup password", "hook secret"}  # print secre
 # the server passes the value on and never shows it. The same holds for `garage grant --stream` (S3 keys piped into
 # `backup target set --stdin` on another node) and `backup export --stream`. Operate can reach secrets through app definitions anyway.
 GATEWAY_SCOPES = ("read", "operate", "full")
-NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
+NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}\Z")
 
 
 def gateway_allowed(scope: str) -> list[str]:
@@ -2898,10 +2898,10 @@ def cmd_gatewaykey_add(args, opts):
     if scope not in GATEWAY_SCOPES:
         raise Fail("USAGE", "--scope read|operate|full", None, EXIT_USAGE)
     src = opts.get("from")
-    if src is not None and (src is True or not re.match(r"^[0-9a-fA-F.:/,*?!]+$", src)):
+    if src is not None and (src is True or not re.match(r"^[0-9a-fA-F.:/,*?!]+\Z", src)):
         raise Fail("USAGE", "--from expects IPs/networks, e.g. 172.17.0.0/16,10.0.0.5", None, EXIT_USAGE)
     pub = sys.stdin.read().strip() if not sys.stdin.isatty() else ""
-    if not re.match(r"^(ssh-ed25519|ecdsa-sha2-nistp\d+|ssh-rsa) [A-Za-z0-9+/=]+( .*)?$", pub):
+    if not re.match(r"^(ssh-ed25519|ecdsa-sha2-nistp\d+|ssh-rsa) [A-Za-z0-9+/=]+( .*)?\Z", pub):
         raise Fail("USAGE", "Public SSH key expected via stdin", "install-mcp.sh handles this", EXIT_USAGE)
     keytype, blob = pub.split()[:2]
     ak = _authorized_keys()
@@ -2958,7 +2958,7 @@ def cmd_gatewaykey_rm(args, opts):
 HELPER_IMAGE = "nodectl/helper:1"
 HELPER_DOCKERFILE = "FROM alpine:3\nRUN apk add --no-cache restic rsync openssh-client python3 ca-certificates tar\n"
 NODE_CONFIG_KEYS = {"link_domain", "node_domain"}
-HOSTNAME_RE = re.compile(r"^[a-z0-9.-]+\.[a-z]{2,}$")
+HOSTNAME_RE = re.compile(r"^[a-z0-9.-]+\.[a-z]{2,}\Z")
 
 
 def node_config() -> dict:
@@ -3674,7 +3674,7 @@ def cmd_hook_serve(args, opts):
             self.reply(405, {"ok": False, "message": "nodectl webhook: POST only (GitHub push)"})
 
         def do_POST(self):
-            m = re.match(r"^/(hook|\.well-known/nodectl-hook)/([a-z0-9][a-z0-9-]{0,40})/?$", self.path.split("?")[0])
+            m = re.match(r"^/(hook|\.well-known/nodectl-hook)/([a-z0-9][a-z0-9-]{0,40})/?\Z", self.path.split("?")[0])
             ip = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip() or self.client_address[0]
             t0 = time.time()
             with lock:
@@ -4077,7 +4077,7 @@ def backup_secrets() -> dict:
 def backup_ssh_parts(b: dict) -> tuple[str, str] | None:
     """(user@host, remote path) for sftp/rsync targets."""
     loc = b.get("repository") if b["type"] == "sftp" else b.get("target")
-    m = re.match(r"^(?:sftp:)?([^@:/]+@[^:/]+):(.*)$", loc or "")
+    m = re.match(r"^(?:sftp:)?([^@:/]+@[^:/]+):(.*)\Z", loc or "")
     return (m.group(1), m.group(2) or ".") if m else None
 
 
@@ -4321,8 +4321,8 @@ def save_backup_state(app: str, entry: dict) -> None:
 # Backups follow the app: after `app move` the target knows where the app ran before (origins). `backup ls` /
 # `backup restore` through nodusctl or the MCP server also reach those nodes (`backup export --stream` there, relayed).
 # On the node the app left, its snapshots stay for the retention period and are then forgotten (expire_departed).
-SNAP_HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.-]{0,62}$")  # restic --host (machine name)
-NODE_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$")
+SNAP_HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.-]{0,62}\Z")  # restic --host (machine name)
+NODE_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,62}\Z")
 
 
 def _iso(t: str) -> _dt.datetime:
@@ -5113,7 +5113,7 @@ def cmd_backup_export(args, opts):
         raise Fail("USAGE", "stdout is a terminal – redirect the stream", None, EXIT_USAGE)
     host, until = _host_opt(opts), _until_opt(opts)
     want = opts.get("snapshot") if isinstance(opts.get("snapshot"), str) else "latest"
-    if want != "latest" and not re.match(r"^[0-9a-f]{6,64}$", want):
+    if want != "latest" and not re.match(r"^[0-9a-f]{6,64}\Z", want):
         raise Fail("USAGE", "--snapshot: ID or latest", None, EXIT_USAGE)
     rdir = backup_dir() / "work" / "export-backup" / app
     ok, err, snap, info = False, None, None, {}
@@ -5192,7 +5192,7 @@ _UNITS = {"b": 1, "kb": 1000, "mb": 1000**2, "gb": 1000**3, "tb": 1000**4,
 
 
 def parse_size(s: str) -> int | None:
-    m = re.match(r"^\s*([\d.]+)\s*([A-Za-z]*)\s*$", s or "")
+    m = re.match(r"^\s*([\d.]+)\s*([A-Za-z]*)\s*\Z", s or "")
     if not m:
         return None
     return int(float(m.group(1)) * _UNITS.get(m.group(2).lower() or "b", 1))
@@ -5443,7 +5443,7 @@ def cmd_metrics_record(args, opts):
 
 
 def parse_since(s: str) -> _dt.datetime:
-    m = re.match(r"^(\d+)([mhd])$", s or "")
+    m = re.match(r"^(\d+)([mhd])\Z", s or "")
     if not m:
         raise Fail("USAGE", "--since e.g. 30m, 6h, 7d", None, EXIT_USAGE)
     unit = {"m": "minutes", "h": "hours", "d": "days"}[m.group(2)]
@@ -5730,7 +5730,7 @@ def spawn_job(name: str, argv: list[str], actor_: str | None = None) -> str:
 
 
 def job_info(jid: str) -> dict:
-    if not re.match(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$", jid or ""):
+    if not re.match(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}\Z", jid or ""):
         raise Fail("USAGE", "Invalid job ID", None, EXIT_USAGE)
     d = jobs_dir()
     if not (d / f"{jid}.json").exists():
@@ -5926,7 +5926,7 @@ def cmd_app_update(args, opts):
     new_tag = opts.get("tag") if isinstance(opts.get("tag"), str) else None
     warnings = []
     if new_tag:
-        if not re.match(r"^[A-Za-z0-9._-]{1,128}$", new_tag):
+        if not re.match(r"^[A-Za-z0-9._-]{1,128}\Z", new_tag):
             raise Fail("USAGE", "Invalid tag", None, EXIT_USAGE)
         host, repo, old_tag = parse_image_ref(old_ref)
         ok, nk = version_key(old_tag), version_key(new_tag)
@@ -6181,7 +6181,7 @@ def cmd_app_import(args, opts):
 # .env, GARAGE_ADMIN_TOKEN). The keys go to stdout as KEY=VALUE for `backup target set --stdin` on the other node; nodusctl
 # and the MCP server pipe them through without reading them. One bucket per node: a node cannot touch others' backups.
 
-GARAGE_BUCKET_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,40}[a-z0-9]$")
+GARAGE_BUCKET_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,40}[a-z0-9]\Z")
 
 
 def garage_app(opts: dict) -> str:
@@ -6444,7 +6444,7 @@ class OVH:
                 if f.code != "DNS_ACCESS":
                     raise
                 rules = (self.req("GET", "/auth/currentCredential") or {}).get("rules") or []
-                names = {m.group(1).lower() for r in rules for m in [re.match(r"^/domain/zone/([^/*]+)(/.*)?$", r.get("path") or "")] if m}
+                names = {m.group(1).lower() for r in rules for m in [re.match(r"^/domain/zone/([^/*]+)(/.*)?\Z", r.get("path") or "")] if m}
                 if not names:
                     raise
                 self._zones = sorted(names)
@@ -6924,7 +6924,7 @@ while 3 in live:
         while view:
             view = view[os.write(route[fd], view):]
 """
-SYNC_VOL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,150}$")
+SYNC_VOL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,150}\Z")
 SYNC_LABELS = {"nodectl.app", "nodectl.volume", "com.docker.compose.project", "com.docker.compose.volume"}
 
 
