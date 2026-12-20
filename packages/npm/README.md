@@ -52,6 +52,7 @@ The package carries the Nodus skill in `skill/` (`SKILL.md` and its topics). `no
 ## More
 
 - [Nodus on GitHub](https://github.com/JUNGHERZ/nodusctl) and [nodusctl.dev](https://nodusctl.dev)
+- [Documentation](https://github.com/JUNGHERZ/nodusctl/blob/main/docs/en/introduction.md) in English and [German](https://github.com/JUNGHERZ/nodusctl/blob/main/docs/de/introduction.md)
 - [Specification](https://github.com/JUNGHERZ/nodusctl/blob/main/SPEC.md): commands, app file, JSON contract
 
 ## License

@@ -1179,8 +1179,8 @@ def agent_rules() -> list[str]:
         "Containers nc-*, traefik and all apps in `nodectl app ls` are managed by nodectl: do not change them with "
         "docker/docker compose directly, use `nodectl …` (one JSON response per call, overview: `nodectl describe`).",
         "The guide is on this server: `nodectl guide [topic]` – for Claude Code: "
-        "`nodectl guide --install ~/.claude/skills/nodectl`; in claude.ai ask the user to upload the nodectl skill "
-        "or to use the nodectl connector.",
+        "`nodectl guide --install ~/.claude/skills/nodus`; in claude.ai ask the user to add the Nodus skill "
+        "or the Nodus connector.",
         "Never ask for or print secrets in the chat: .env only via `nodectl env …` (values via stdin or one-time link).",
         "Destructive actions (delete, restore, adopt, commands in containers) only after the user's explicit "
         "OK; nodectl requires --confirm for them.",
@@ -1196,15 +1196,15 @@ def render_notices() -> list[str]:
     """AGENTS.md (read by coding agents), notice.txt (login message), banner.txt (SSH, before login – no node rules)."""
     host = socket.gethostname()
     rules = rules_text()
-    agents = ["# This server is a nodectl node", "",
+    agents = ["# This server is a Nodus node", "",
               f"`{host}` · nodectl {VERSION} · manages Docker apps, Traefik (ports 80/443) and Let's Encrypt.", "",
               "## For AI agents and humans", *[f"- {r}" for r in agent_rules()], "",
               "## Node rules", rules or "No special rules set (`nodectl rules set`).", ""]
-    notice = [f"── nodectl node {host} ─────────────────────────────",
+    notice = [f"── Nodus node {host} ───────────────────────────────",
               "Apps, Docker and Traefik are managed by nodectl. Changes via `nodectl …`, not directly with docker.",
               "Agents: read /AGENTS.md or `nodectl guide`.  State: `nodectl status`.",
               *(["", "Node rules:", *rules.splitlines()] if rules else []), ""]
-    banner = [f"*** nodectl node {host} ***",  # ASCII only: ssh clients escape other characters in banners
+    banner = [f"*** Nodus node {host} ***",  # ASCII only: ssh clients escape other characters in banners
               "Apps, Docker and Traefik are managed by nodectl. AI agents: after login read /AGENTS.md",
               "(or run `nodectl guide`); change things via `nodectl ...`, not directly with docker.",
               ""]
@@ -7452,7 +7452,7 @@ def _planned(cmd: str):
 # name -> (handler, description, args, flags, destructive, stdin)
 COMMANDS_TABLE = {
     "describe":       (cmd_describe, "All commands as JSON", [], [], False, False),
-    "guide":          (cmd_guide, "Guide (skill) of this node; --install DIR copies it, e.g. to ~/.claude/skills/nodectl",
+    "guide":          (cmd_guide, "Guide (skill) of this node; --install DIR copies it, e.g. to ~/.claude/skills/nodus",
                        ["topic?"], ["--install DIR"], False, False),
     "rules show":     (cmd_rules_show, "Node rules (agreements for agents and users on this node)", [], [], False, False),
     "rules set":      (cmd_rules_set, "Set node rules via stdin (Markdown); shown in /AGENTS.md, login message, status", [], [], False, True),

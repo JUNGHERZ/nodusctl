@@ -1644,7 +1644,7 @@ mcp.resource("nodectl://nodes", name="nodes_legacy", title="Nodes (old address)"
 @mcp.prompt(title="Health check of all nodes")
 def health_check() -> str:
     """Check all nodes and summarize problems with fixes."""
-    return ("Check all nodectl nodes: nodes_list(check=true), then node_status and node_doctor per node. "
+    return ("Check all Nodus nodes: nodes_list(check=true), then node_status and node_doctor per node. "
             "Summarize: what runs, what does not, expiring certificates, backups, usage above threshold. "
             "Suggest a fix for each problem, but change nothing without asking.")
 
@@ -1868,7 +1868,7 @@ def connector_url(cfg: dict, token: str) -> str | None:
 
 def main(argv: list[str]) -> int:
     global CONF_PATH
-    ap = argparse.ArgumentParser(prog="nodectl-mcp", description="MCP server for nodectl nodes")
+    ap = argparse.ArgumentParser(prog="nodectl-mcp", description="The Nodus MCP server: one connector for all nodes")
     ap.add_argument("--config")
     sub = ap.add_subparsers(dest="cmd")
     s = sub.add_parser("serve")

@@ -3,7 +3,7 @@
 # Publishes a release that a person has published on GitHub: the MCP server's image on GHCR and nodusctl on npm. It
 # runs only when a release is published, or by hand for an existing release tag, never on a push.
 #
-#   ghcr.io/<owner>/nodus-mcp    the Nodus MCP server (mcp/Dockerfile with nodectl_mcp.py and skill/) as a container
+#   ghcr.io/<owner>/nodusctl-mcp the Nodus MCP server (mcp/Dockerfile with nodectl_mcp.py and skill/) as a container
 #                                of its own; install-mcp.sh on a node keeps building it there
 #   @jungherz-de/nodusctl        the client with the node files, the MCP server and the skill, on npm with provenance
 #                                (scripts/pack-npm.py)
@@ -129,7 +129,7 @@ jobs:
       ref: refs/tags/${{ needs.prepare.outputs.tag }}
 
   image:
-    name: Image nodus-mcp (${{ matrix.platform.arch }})
+    name: Image nodusctl-mcp (${{ matrix.platform.arch }})
     needs: [prepare, check]
     runs-on: ${{ matrix.platform.runner }}
     timeout-minutes: 30
@@ -154,7 +154,7 @@ jobs:
         env:
           OWNER: ${{ github.repository_owner }}
         run: |
-          echo "repo=ghcr.io/${OWNER,,}/nodus-mcp" >> "$GITHUB_OUTPUT"
+          echo "repo=ghcr.io/${OWNER,,}/nodusctl-mcp" >> "$GITHUB_OUTPUT"
           echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           # the same context install-mcp.sh puts together on a node
           mkdir -p "$RUNNER_TEMP/context"
@@ -173,7 +173,7 @@ jobs:
           context: ${{ runner.temp }}/context
           platforms: linux/${{ matrix.platform.arch }}
           labels: |
-            org.opencontainers.image.title=nodus-mcp
+            org.opencontainers.image.title=nodusctl-mcp
             org.opencontainers.image.description=The Nodus MCP server: manages Ubuntu Docker nodes through nodectl over SSH
             org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
             org.opencontainers.image.revision=${{ steps.name.outputs.revision }}
@@ -199,7 +199,7 @@ jobs:
           retention-days: 1
 
   manifest:
-    name: Tags of nodus-mcp
+    name: Tags of nodusctl-mcp
     needs: [prepare, image]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -226,7 +226,7 @@ jobs:
           LATEST: ${{ needs.prepare.outputs.latest }}
           SOURCE: ${{ github.server_url }}/${{ github.repository }}
         run: |
-          REPO="ghcr.io/${OWNER,,}/nodus-mcp"
+          REPO="ghcr.io/${OWNER,,}/nodusctl-mcp"
           TAGS=(--tag "$REPO:$VERSION")
           case "$VERSION" in
             *-*) ;;
