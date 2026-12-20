@@ -1,0 +1,14 @@
+# Lint settings for the Python programs: node/nodectl, node/migrate-easypanel, nodusctl, mcp/ and tests/.
+# The programs have no .py suffix, so CI passes them to ruff by name.
+target-version = "py310"
+line-length = 140
+
+[lint]
+select = ["E", "F", "W", "B"]
+ignore = [
+    "E501",  # long lines: the command table and many messages read better unwrapped
+    "E731",  # small lambdas bound to a name
+    "E741",  # short loop names such as l
+    "B904",  # raise without from inside except: the cause is reported in the message on purpose
+    "B905",  # zip() without strict=: the zipped sequences have equal length by construction
+]

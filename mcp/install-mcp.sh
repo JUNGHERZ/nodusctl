@@ -79,7 +79,7 @@ edge_if() {
   local n; n="$(docker network inspect -f '{{index .Options "com.docker.network.bridge.name"}}' edge 2>/dev/null || true)"
   [[ -n "$n" && "$n" != "<no value>" ]] && echo "$n" || echo "br-$(docker network inspect -f '{{.Id}}' edge | cut -c1-12)"
 }
-ufw_active() { command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active"; }
+ufw_active() { command -v ufw >/dev/null && ufw status 2>/dev/null | grep "Status: active" >/dev/null; }
 
 # --------------------------------------------------------------------------- uninstall
 if [[ $ACTION == uninstall ]]; then
@@ -88,8 +88,8 @@ if [[ $ACTION == uninstall ]]; then
     systemctl disable --now "$SVC" >>"$LOG" 2>&1 || true; rm -f "/etc/systemd/system/$SVC.service"; systemctl daemon-reload >>"$LOG" 2>&1 || true; removed+=("systemd")
   fi
   if ndc app show "$APP" 2>/dev/null | ok_json; then ndc app remove "$APP" --confirm "$APP" >>"$LOG" 2>&1 && removed+=("app $APP"); fi
-  if ndc gatewaykey ls 2>/dev/null | grep -q "\"$KEYNAME\""; then ndc gatewaykey rm "$KEYNAME" --confirm "$KEYNAME" >>"$LOG" 2>&1 && removed+=("gatewaykey $KEYNAME"); fi
-  if ufw_active; then ufw status numbered | grep -q nodectl-mcp && { ufw --force delete allow in on "$(edge_if)" to any port "$PORT" proto tcp >>"$LOG" 2>&1 || true; removed+=("ufw"); }; fi
+  if ndc gatewaykey ls 2>/dev/null | grep "\"$KEYNAME\"" >/dev/null; then ndc gatewaykey rm "$KEYNAME" --confirm "$KEYNAME" >>"$LOG" 2>&1 && removed+=("gatewaykey $KEYNAME"); fi
+  if ufw_active; then ufw status numbered | grep nodectl-mcp >/dev/null && { ufw --force delete allow in on "$(edge_if)" to any port "$PORT" proto tcp >>"$LOG" 2>&1 || true; removed+=("ufw"); }; fi
   docker image rm "nodectl/mcp:$VERSION" >>"$LOG" 2>&1 && removed+=("image nodectl/mcp:$VERSION") || true
   rm -rf "$OPT"; removed+=("$OPT")
   [[ $PURGE -eq 1 ]] && { rm -rf "$ETC"; userdel nodectl-mcp >>"$LOG" 2>&1 || true; removed+=("$ETC" "user nodectl-mcp"); }
@@ -185,7 +185,7 @@ MCP_UID="$(id -u nodectl-mcp)" MCP_GID="$(id -g nodectl-mcp)"
 install -d -m 755 "$OPT"
 install -m 644 "$SRC/nodectl_mcp.py" "$OPT/nodectl_mcp.py"
 [[ -f "$SRC/Dockerfile" ]] && install -m 644 "$SRC/Dockerfile" "$OPT/Dockerfile"
-for d in "$SRC/skill" "$SRC/../skill"; do [[ -f "$d/SKILL.md" ]] && { rm -rf "$OPT/skill"; cp -r "$d" "$OPT/skill"; break; }; done
+for d in "$SRC/skill" "$SRC/../skill"; do [[ -f "$d/SKILL.md" ]] && { rm -rf "$OPT/skill"; cp -R "$d" "$OPT/skill"; break; }; done
 mkdir -p "$OPT/skill"; printf 'venv\n' > "$OPT/.dockerignore"
 chmod -R a+rX "$OPT/skill"; chmod 644 "$OPT/Dockerfile" 2>/dev/null || true   # sources may come with 600 (e.g. from a Mac folder)
 

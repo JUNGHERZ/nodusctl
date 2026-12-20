@@ -29,7 +29,6 @@ import shutil
 import socket
 import subprocess
 import sys
-import tarfile
 import urllib.request
 from pathlib import Path
 
@@ -1322,7 +1321,7 @@ def rewrite_easypanel_networks(sd: Path) -> list:
         if f.name.endswith(".easypanel"):
             continue
         lines = f.read_text().splitlines(keepends=True)
-        top, names, cur, in_nets = [], set(), None, False
+        names, cur, in_nets = set(), None, False
         for ln in lines:  # find external networks named easypanel* in the top-level networks: block
             if re.match(r"^\S", ln):
                 in_nets, cur = ln.split("#")[0].strip() == "networks:", None

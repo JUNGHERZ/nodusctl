@@ -1,0 +1,976 @@
+{
+ "source": "nodectl 0.12.2 / nodectl-mcp 0.9.2 (the last release before 1.0)",
+ "note": "1.0 may add commands, flags, codes and tools, but must not drop or rename any of these",
+ "commands": {
+  "describe": {
+   "args": 0,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "guide": {
+   "args": 1,
+   "flags": [
+    "--install"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "rules show": {
+   "args": 0,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "rules set": {
+   "args": 0,
+   "flags": [],
+   "destructive": false,
+   "stdin": true
+  },
+  "rules clear": {
+   "args": 0,
+   "flags": [
+    "--confirm"
+   ],
+   "destructive": true,
+   "stdin": false
+  },
+  "version": {
+   "args": 0,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "status": {
+   "args": 0,
+   "flags": [
+    "--containers"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "audit": {
+   "args": 0,
+   "flags": [
+    "--last"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "app ls": {
+   "args": 0,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "app show": {
+   "args": 1,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "app add": {
+   "args": 1,
+   "flags": [
+    "--branch",
+    "--domain",
+    "--engine",
+    "--force",
+    "--image",
+    "--path",
+    "--port",
+    "--repo",
+    "--stdin",
+    "--type",
+    "--url"
+   ],
+   "destructive": false,
+   "stdin": true
+  },
+  "app rename": {
+   "args": 2,
+   "flags": [
+    "--confirm"
+   ],
+   "destructive": true,
+   "stdin": false
+  },
+  "app stop": {
+   "args": 1,
+   "flags": [
+    "--reason"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "app start": {
+   "args": 1,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "app remove": {
+   "args": 1,
+   "flags": [
+    "--confirm",
+    "--purge-volumes"
+   ],
+   "destructive": true,
+   "stdin": false
+  },
+  "plan": {
+   "args": 1,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "apply": {
+   "args": 1,
+   "flags": [
+    "--force-recreate"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "deploy": {
+   "args": 1,
+   "flags": [
+    "--ref",
+    "--skip-hooks"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "rollback": {
+   "args": 1,
+   "flags": [
+    "--to"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "logs": {
+   "args": 1,
+   "flags": [
+    "--since",
+    "--tail"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "env set": {
+   "args": 2,
+   "flags": [
+    "--allow-empty",
+    "--public-only",
+    "--template"
+   ],
+   "destructive": false,
+   "stdin": true
+  },
+  "env ls": {
+   "args": 1,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "env generate": {
+   "args": 2,
+   "flags": [
+    "--force",
+    "--format",
+    "--length",
+    "--prefix"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "env check": {
+   "args": 1,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "env rm": {
+   "args": 2,
+   "flags": [
+    "--confirm"
+   ],
+   "destructive": true,
+   "stdin": false
+  },
+  "env get": {
+   "args": 2,
+   "flags": [
+    "--confirm",
+    "--reveal"
+   ],
+   "destructive": true,
+   "stdin": false
+  },
+  "volume ls": {
+   "args": 1,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "volume add": {
+   "args": 2,
+   "flags": [
+    "--bind",
+    "--mount",
+    "--no-backup"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "volume rm": {
+   "args": 2,
+   "flags": [
+    "--confirm",
+    "--purge"
+   ],
+   "destructive": true,
+   "stdin": false
+  },
+  "port ls": {
+   "args": 1,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "port add": {
+   "args": 2,
+   "flags": [
+    "--allow-from"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "firewall show": {
+   "args": 0,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "firewall sync": {
+   "args": 0,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "port rm": {
+   "args": 2,
+   "flags": [
+    "--confirm",
+    "--protocol"
+   ],
+   "destructive": true,
+   "stdin": false
+  },
+  "repokey": {
+   "args": 1,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "deploykey add": {
+   "args": 1,
+   "flags": [],
+   "destructive": false,
+   "stdin": true
+  },
+  "deploykey ls": {
+   "args": 0,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "deploykey rm": {
+   "args": 1,
+   "flags": [
+    "--confirm"
+   ],
+   "destructive": true,
+   "stdin": false
+  },
+  "gatewaykey add": {
+   "args": 1,
+   "flags": [
+    "--from",
+    "--scope"
+   ],
+   "destructive": false,
+   "stdin": true
+  },
+  "gatewaykey ls": {
+   "args": 0,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "gatewaykey rm": {
+   "args": 1,
+   "flags": [
+    "--confirm"
+   ],
+   "destructive": true,
+   "stdin": false
+  },
+  "env import": {
+   "args": 1,
+   "flags": [
+    "--dry-run",
+    "--replace"
+   ],
+   "destructive": false,
+   "stdin": true
+  },
+  "env link": {
+   "args": 2,
+   "flags": [
+    "--confirm",
+    "--edit",
+    "--replace",
+    "--ttl",
+    "--view"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "config show": {
+   "args": 0,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "config set": {
+   "args": 2,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "metrics": {
+   "args": 1,
+   "flags": [
+    "--interval",
+    "--volumes"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "metrics record": {
+   "args": 0,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "metrics history": {
+   "args": 1,
+   "flags": [
+    "--points",
+    "--since"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "backup target set": {
+   "args": 0,
+   "flags": [
+    "--include-env",
+    "--keep-daily",
+    "--keep-monthly",
+    "--keep-weekly",
+    "--port",
+    "--repository",
+    "--stdin",
+    "--target",
+    "--type"
+   ],
+   "destructive": false,
+   "stdin": true
+  },
+  "backup target link": {
+   "args": 0,
+   "flags": [
+    "--keep-daily",
+    "--keep-monthly",
+    "--keep-weekly",
+    "--region",
+    "--repository",
+    "--ttl",
+    "--type"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "backup password-link": {
+   "args": 0,
+   "flags": [
+    "--ttl"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "garage info": {
+   "args": 0,
+   "flags": [
+    "--app"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "garage grant": {
+   "args": 1,
+   "flags": [
+    "--app",
+    "--bucket",
+    "--stream"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "garage revoke": {
+   "args": 1,
+   "flags": [
+    "--app",
+    "--bucket",
+    "--confirm",
+    "--delete-bucket"
+   ],
+   "destructive": true,
+   "stdin": false
+  },
+  "backup target show": {
+   "args": 0,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "backup target test": {
+   "args": 0,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "backup password": {
+   "args": 0,
+   "flags": [
+    "--confirm",
+    "--reveal"
+   ],
+   "destructive": true,
+   "stdin": false
+  },
+  "backup run": {
+   "args": 1,
+   "flags": [
+    "--all",
+    "--no-prune"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "backup ls": {
+   "args": 1,
+   "flags": [
+    "--all-hosts",
+    "--host",
+    "--until"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "backup origin": {
+   "args": 1,
+   "flags": [
+    "--stdin"
+   ],
+   "destructive": false,
+   "stdin": true
+  },
+  "backup export": {
+   "args": 1,
+   "flags": [
+    "--host",
+    "--snapshot",
+    "--stream",
+    "--until"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "backup status": {
+   "args": 0,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "backup restore": {
+   "args": 1,
+   "flags": [
+    "--confirm",
+    "--only",
+    "--snapshot",
+    "--stream"
+   ],
+   "destructive": true,
+   "stdin": true
+  },
+  "file put": {
+   "args": 2,
+   "flags": [
+    "--mode",
+    "--mount"
+   ],
+   "destructive": false,
+   "stdin": true
+  },
+  "file ls": {
+   "args": 1,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "file get": {
+   "args": 2,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "file rm": {
+   "args": 2,
+   "flags": [
+    "--confirm"
+   ],
+   "destructive": true,
+   "stdin": false
+  },
+  "app adopt": {
+   "args": 1,
+   "flags": [
+    "--confirm",
+    "--dry-run",
+    "--name"
+   ],
+   "destructive": true,
+   "stdin": false
+  },
+  "app adopt-cleanup": {
+   "args": 1,
+   "flags": [
+    "--confirm"
+   ],
+   "destructive": true,
+   "stdin": false
+  },
+  "app exec": {
+   "args": 2,
+   "flags": [
+    "--async",
+    "--confirm",
+    "--oneoff",
+    "--service",
+    "--stdin",
+    "--timeout",
+    "--user",
+    "--workdir"
+   ],
+   "destructive": true,
+   "stdin": true
+  },
+  "app outdated": {
+   "args": 1,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "app update": {
+   "args": 1,
+   "flags": [
+    "--force",
+    "--no-backup",
+    "--skip-hooks",
+    "--tag"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "certs ls": {
+   "args": 0,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "certs import": {
+   "args": 0,
+   "flags": [
+    "--domains"
+   ],
+   "destructive": false,
+   "stdin": true
+  },
+  "app export": {
+   "args": 1,
+   "flags": [
+    "--config-only",
+    "--skip-volumes",
+    "--stop",
+    "--stream"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "app import": {
+   "args": 1,
+   "flags": [
+    "--force",
+    "--no-start",
+    "--presynced",
+    "--stream"
+   ],
+   "destructive": false,
+   "stdin": true
+  },
+  "app sync-plan": {
+   "args": 1,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "app handoff": {
+   "args": 1,
+   "flags": [
+    "--minutes",
+    "--off",
+    "--to-ip"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "app sync-start": {
+   "args": 1,
+   "flags": [
+    "--config-fp"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "app sync-abort": {
+   "args": 1,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "doctor": {
+   "args": 0,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "watchdog": {
+   "args": 0,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "job status": {
+   "args": 1,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "job wait": {
+   "args": 1,
+   "flags": [
+    "--timeout"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "job ls": {
+   "args": 0,
+   "flags": [
+    "--last"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "helper build": {
+   "args": 0,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "env copy": {
+   "args": 4,
+   "flags": [
+    "--as",
+    "--force",
+    "--template"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "app approve": {
+   "args": 1,
+   "flags": [
+    "--confirm",
+    "--ref"
+   ],
+   "destructive": true,
+   "stdin": false
+  },
+  "hook show": {
+   "args": 1,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "hook enable": {
+   "args": 1,
+   "flags": [
+    "--poll",
+    "--poll-only"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "hook disable": {
+   "args": 1,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "hook link": {
+   "args": 1,
+   "flags": [
+    "--ttl"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "ips": {
+   "args": 0,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "dns provider add": {
+   "args": 1,
+   "flags": [
+    "--endpoint",
+    "--ttl",
+    "--type"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "dns provider ls": {
+   "args": 0,
+   "flags": [],
+   "destructive": false,
+   "stdin": false
+  },
+  "dns provider rm": {
+   "args": 1,
+   "flags": [
+    "--confirm"
+   ],
+   "destructive": true,
+   "stdin": false
+  },
+  "dns show": {
+   "args": 0,
+   "flags": [
+    "--domains"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "dns switch": {
+   "args": 0,
+   "flags": [
+    "--any-from",
+    "--domains",
+    "--dry-run",
+    "--from-ip",
+    "--to-ip",
+    "--ttl"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "dns ensure": {
+   "args": 0,
+   "flags": [
+    "--domains",
+    "--dry-run",
+    "--to-ip",
+    "--ttl"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "dns ttl": {
+   "args": 0,
+   "flags": [
+    "--domains",
+    "--ttl"
+   ],
+   "destructive": false,
+   "stdin": false
+  },
+  "link note": {
+   "args": 0,
+   "flags": [
+    "--title",
+    "--ttl"
+   ],
+   "destructive": false,
+   "stdin": true
+  },
+  "hook secret": {
+   "args": 1,
+   "flags": [
+    "--confirm",
+    "--reveal"
+   ],
+   "destructive": true,
+   "stdin": false
+  },
+  "hook rotate": {
+   "args": 1,
+   "flags": [
+    "--confirm"
+   ],
+   "destructive": true,
+   "stdin": false
+  }
+ },
+ "node_error_codes": [
+  "ADOPT_FAILED",
+  "APPLY_FAILED",
+  "APPROVAL_REQUIRED",
+  "APP_DOWN",
+  "BACKUP_FAILED",
+  "BACKUP_NEVER",
+  "BACKUP_NOT_CONFIGURED",
+  "BACKUP_STALE",
+  "BACKUP_UNREACHABLE",
+  "BUILD_FAILED",
+  "CERTS_REJECTED",
+  "CERT_EXPIRING",
+  "CONFIRM_REQUIRED",
+  "CONFLICT",
+  "DEAD_CONTAINERS",
+  "DISK_LOW",
+  "DNS_ACCESS",
+  "DNS_API",
+  "DNS_EXISTS",
+  "DNS_FAILED",
+  "DNS_NOT_MANAGED",
+  "DNS_RATE",
+  "DOCKER_FAILED",
+  "DOCKER_UNAVAILABLE",
+  "DUMP_FAILED",
+  "ENV_GENERATED",
+  "ENV_INCOMPLETE",
+  "EXPORT_FAILED",
+  "FIREWALL_FAILED",
+  "FIREWALL_PENDING",
+  "FORBIDDEN",
+  "FULL_SCOPE",
+  "GARAGE_ACCESS",
+  "GARAGE_API",
+  "GIT_FAILED",
+  "HOOK_FAILED",
+  "HOST_NETWORK_ROUTE",
+  "HTTP_SERVICE_GUESSED",
+  "IMPORT_FAILED",
+  "INTERNAL",
+  "INVALID_KEY",
+  "LINK_DOMAIN_DNS",
+  "LINK_IS_SECRET",
+  "LINK_REVEALS_SECRETS",
+  "MAJOR_VERSION_AVAILABLE",
+  "NONZERO_EXIT",
+  "NOT_APPLICABLE",
+  "NOT_CONFIGURED",
+  "NOT_FOUND",
+  "NOT_IMPLEMENTED",
+  "NOT_READY",
+  "NOT_RUNNING",
+  "NO_BACKUP_BEFORE_UPDATE",
+  "NO_WAN",
+  "OUTPUT_REDACTED",
+  "PORTS_IGNORED",
+  "PORT_PUBLIC",
+  "PRIVILEGED",
+  "PROXY_TARGET_UNREACHABLE",
+  "REGISTRY_ERROR",
+  "RENAME_FAILED",
+  "REPO_APPROVAL_PENDING",
+  "RESTORE_FAILED",
+  "RSYNC_NO_VERSIONS",
+  "SAVE_RESTIC_PASSWORD",
+  "SECRET_IN_CHAT",
+  "SECRET_LIKE_VALUE",
+  "SECRET_REVEALED",
+  "SYNC_FAILED",
+  "TIMEOUT",
+  "TRAEFIK_DOWN",
+  "TRAEFIK_NO_FILE_PROVIDER",
+  "UPDATE_AVAILABLE",
+  "USAGE",
+  "WAS_COMPOSE",
+  "WATCHDOG_ACTION_FAILED",
+  "WATCHDOG_GAVE_UP",
+  "WEBHOOK_BROKEN"
+ ],
+ "mcp_error_codes": [
+  "BACKUP_TARGET_MISSING",
+  "CONFIRM_INVALID",
+  "CONFIRM_MISMATCH",
+  "CONFLICT",
+  "FORBIDDEN",
+  "INTERNAL",
+  "MOVE_FAILED",
+  "NOT_FOUND",
+  "SELF_TARGET",
+  "SSH_FAILED",
+  "SYNC_FAILED",
+  "TIMEOUT",
+  "USAGE"
+ ],
+ "mcp_tools": [
+  "app_adopt",
+  "app_define",
+  "app_env",
+  "app_exec",
+  "app_files",
+  "app_get",
+  "app_logs",
+  "app_move",
+  "app_remove",
+  "app_rename",
+  "app_repo_approve",
+  "app_run",
+  "app_webhook",
+  "apps_list",
+  "backup_target",
+  "backups",
+  "dns_settings",
+  "github_deploy",
+  "job_get",
+  "node_doctor",
+  "node_metrics",
+  "node_rules",
+  "node_settings",
+  "node_status",
+  "nodectl_read",
+  "nodes_list",
+  "updates_check"
+ ]
+}

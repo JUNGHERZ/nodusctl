@@ -34,6 +34,9 @@ import time
 from pathlib import Path
 from typing import Any, Literal, Optional
 
+import anyio
+from mcp.types import ToolAnnotations
+
 VERSION = "1.0.0"
 HERE = Path(__file__).resolve().parent
 
@@ -43,9 +46,6 @@ try:  # mcp >= 2
 except ImportError:  # mcp 1.x
     from mcp.server.fastmcp import FastMCP as _Server  # type: ignore
     SDK = 1
-from mcp.types import ToolAnnotations
-
-import anyio
 
 # --------------------------------------------------------------------------- configuration
 
@@ -921,8 +921,6 @@ async def app_move(app: str, from_node: str, to_node: str, force: bool = False, 
         if there.get("ok") and not force and not back:
             raise ToolError("CONFLICT", f"{app} is already running on {to_node}", "force=true overwrites it")
         cfg = show["data"].get("config") or {}
-        http = cfg.get("http") or {}
-        doms = http.get("domains") or ([http["domain"]] if http.get("domain") else [])
         dn = await anyio.to_thread.run_sync(dns_node_cfg) if not keep_source_running else None
         has_dns, ttl_wait = bool(dn), None
         doms_all = _app_domains(cfg)

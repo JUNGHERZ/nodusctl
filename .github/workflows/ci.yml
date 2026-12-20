@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint (ruff, shellcheck)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: ruff
+        run: |
+          pip install --quiet ruff==0.14.1
+          ruff check node/nodectl node/migrate-easypanel nodusctl mcp/nodectl_mcp.py tests
+      - name: shellcheck
+        run: |
+          # a fixed release: newer versions add checks (e.g. SC2337 for grep -q under pipefail)
+          V=0.12.0
+          curl -sSfL "https://github.com/koalaman/shellcheck/releases/download/v${V}/shellcheck-v${V}.linux.x86_64.tar.xz" \
+            | tar -xJ -C /tmp
+          /tmp/shellcheck-v${V}/shellcheck --version
+          /tmp/shellcheck-v${V}/shellcheck -S warning node/init.sh mcp/install-mcp.sh mcp/install-local.sh tests/smoke/*.sh
+
+  test:
+    name: Tests (Python ${{ matrix.python }}, ${{ matrix.mcp }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.10 = Ubuntu 22.04, 3.12 = Ubuntu 24.04; the MCP server supports SDK 1.x and 2.x
+        python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        mcp: ["mcp>=1.10,<3"]
+        include:
+          - python: "3.12"
+            mcp: "mcp>=1.10,<2"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Compile
+        run: python -m py_compile node/nodectl node/migrate-easypanel nodusctl mcp/nodectl_mcp.py
+      - name: Install test dependencies
+        run: pip install --quiet "tomli; python_version < '3.11'" "${{ matrix.mcp }}"
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
+
+  smoke:
+    name: Smoke tests (Docker)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Node CLI on Ubuntu 22.04 and 24.04
+        run: tests/smoke/node.sh ubuntu:22.04 ubuntu:24.04
+      - name: MCP server image
+        run: tests/smoke/mcp.sh

@@ -1,0 +1,128 @@
+"""The MCP server: tools, resources and prompts as clients see them, and the token check of the HTTP transport.
+
+Needs the Python package `mcp` (pip install -r mcp/requirements.txt); skipped without it.
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+from _helpers import MCP_SERVER, contract, load
+
+try:  # the repo's own mcp/ folder would satisfy a plain `import mcp`
+    HAVE_MCP = importlib.util.find_spec("mcp.server") is not None
+except ImportError:
+    HAVE_MCP = False
+
+TOKEN = "test-token-0123456789abcdefghijklmnop"
+TMP = Path(tempfile.mkdtemp(prefix="nodus-mcp-test-"))
+
+
+def field(obj, camel: str):
+    """SDK 1.x names fields like the protocol (destructiveHint), SDK 2.x in snake_case (destructive_hint)."""
+    snake = "".join("_" + c.lower() if c.isupper() else c for c in camel)
+    return getattr(obj, camel) if hasattr(obj, camel) else getattr(obj, snake)
+
+
+def server():
+    if not (TMP / "config.json").exists():
+        (TMP / "token").write_text(TOKEN + "\n")
+        (TMP / "config.json").write_text(json.dumps({
+            "nodes": {"web-1": {"host": "192.0.2.10", "user": "nodectl"}},
+            "http": {"bind": "127.0.0.1", "port": 8765, "token_file": str(TMP / "token")}}))
+        os.environ["NODECTL_MCP_CONFIG"] = str(TMP / "config.json")
+    return load("nodectl_mcp", MCP_SERVER)
+
+
+@unittest.skipUnless(HAVE_MCP, "Python package mcp is not installed")
+class Listing(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.m = server()
+
+    async def test_tools_unchanged(self):
+        tools = await self.m.mcp.list_tools()
+        self.assertEqual(sorted(t.name for t in tools), contract()["mcp_tools"])
+        for t in tools:
+            with self.subTest(tool=t.name):
+                self.assertTrue(t.description and t.description.strip())
+                self.assertIsNone(re.search(r"[äöüÄÖÜß]", t.description + (t.title or "")))
+                self.assertIsNotNone(t.annotations)
+
+    async def test_destructive_tools_are_marked(self):
+        tools = {t.name: t for t in await self.m.mcp.list_tools()}
+        for name in ("app_remove", "app_adopt", "app_move", "app_exec"):
+            self.assertTrue(field(tools[name].annotations, "destructiveHint"), name)
+        for name in ("nodes_list", "node_status", "apps_list", "app_get", "app_logs", "job_get"):
+            self.assertTrue(field(tools[name].annotations, "readOnlyHint"), name)
+
+    async def test_resources_with_old_addresses(self):
+        uris = {str(r.uri) for r in await self.m.mcp.list_resources()}
+        self.assertLessEqual({"nodus://guide", "nodus://nodes", "nodectl://guide", "nodectl://nodes"}, uris)
+        templates = {field(t, "uriTemplate") for t in await self.m.mcp.list_resource_templates()}
+        self.assertLessEqual({"nodus://guide/{topic}", "nodectl://guide/{topic}"}, templates)
+
+    async def test_guide_same_under_both_addresses(self):
+        async def text(uri):
+            return "".join(getattr(c, "content", None) or getattr(c, "text", "") for c in await self.m.mcp.read_resource(uri))
+        new, old = await text("nodus://guide/apps"), await text("nodectl://guide/apps")
+        self.assertTrue(new.strip())
+        self.assertEqual(new, old)
+
+    async def test_prompts(self):
+        names = {p.name for p in await self.m.mcp.list_prompts()}
+        self.assertEqual(names, {"health_check", "deploy_github_app", "plan_easypanel_migration"})
+
+    def test_instructions(self):
+        self.assertTrue(self.m.INSTRUCTIONS.startswith("Nodus"))
+        self.assertIsNone(re.search(r"[äöüÄÖÜß]", self.m.INSTRUCTIONS))
+        self.assertTrue(self.m.SERVER_NAME.startswith("nodus"))
+
+
+@unittest.skipUnless(HAVE_MCP, "Python package mcp is not installed")
+class HttpToken(unittest.TestCase):
+    """/<token>/mcp and Bearer auth reach the MCP app; anything else gets 404; /healthz is open."""
+
+    @classmethod
+    def setUpClass(cls):
+        from starlette.testclient import TestClient
+        m = server()
+        cls.client_cm = TestClient(m.http_app(m.load_config()))
+        cls.client = cls.client_cm.__enter__()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.client_cm.__exit__(None, None, None)
+
+    HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+    INIT = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}}
+
+    def test_healthz(self):
+        r = self.client.get("/healthz")
+        self.assertEqual((r.status_code, r.text), (200, "ok"))
+
+    def test_wrong_token(self):
+        for path in ("/mcp", "/wrong-token/mcp", f"/{TOKEN[:-1]}/mcp", "/status", "/"):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.post(path, json=self.INIT, headers=self.HEADERS).status_code, 404)
+        r = self.client.post("/mcp", json=self.INIT, headers={**self.HEADERS, "Authorization": "Bearer nope"})
+        self.assertEqual(r.status_code, 404)
+
+    def test_token_in_path(self):
+        r = self.client.post(f"/{TOKEN}/mcp", json=self.INIT, headers=self.HEADERS)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["result"]["serverInfo"]["name"], "nodus")
+
+    def test_bearer_header(self):
+        r = self.client.post("/mcp", json=self.INIT, headers={**self.HEADERS, "Authorization": f"Bearer {TOKEN}"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertIn("Nodus", r.json()["result"].get("instructions", ""))
+
+
+if __name__ == "__main__":
+    unittest.main()

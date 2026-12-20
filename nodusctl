@@ -107,7 +107,8 @@ def skill_tarball() -> str | None:
     d = HERE / "skill"
     if not (d / "SKILL.md").exists():
         return None
-    import tarfile, tempfile
+    import tarfile
+    import tempfile
     fd, path = tempfile.mkstemp(prefix="nodectl-skill-", suffix=".tgz")
     os.close(fd)
     with tarfile.open(path, "w:gz") as t:
@@ -132,7 +133,8 @@ def run_root(node: dict, root: str, remote: str, async_: bool, command: str) -> 
     if root != "root":
         remote = "sudo " + remote
     if async_:
-        import secrets as _s, time as _t
+        import secrets as _s
+        import time as _t
         jid = _t.strftime("%Y%m%d-%H%M%S-") + _s.token_hex(3)
         # mkdir must finish before the job starts: `a && b && c &` would background the whole list and race `echo $!`
         wrapped = (f"mkdir -p {ROOT_JOBS} && chmod 700 {ROOT_JOBS} || exit 1; "
@@ -340,6 +342,13 @@ def _move_domains(show: dict) -> list[str]:
         fr = r.get("from")
         doms += fr if isinstance(fr, list) else ([fr] if fr else [])
     return sorted({d.lower() for d in doms if d})
+
+
+def dns_managed_domains(dns: dict | None) -> set[str]:
+    """Domains whose records `dns switch` switched, deleted or left as a CNAME (the DNS provider manages them)."""
+    return {r["domain"] for r in (dns or {}).get("results") or []
+            if any(m in st for m in DNS_CHANGED_MARKS for st in r.get("steps") or [])
+            or any(st.startswith("CNAME") for st in r.get("steps") or [])}
 
 
 def dns_switch_after_move(cfg: dict, src: dict, dst: dict, show: dict, dry: bool = False, low_ttl: bool = False) -> dict | None:
@@ -683,7 +692,8 @@ def app_move(argv: list[str]) -> int:
                 auto["webhook"] = "runs via the app domain – follows the DNS switch, nothing to change at GitHub"
             elif new_url and old_url and new_url != old_url:
                 if shutil.which("gh") and gh(["auth", "status"]).returncode == 0:
-                    import io, contextlib
+                    import contextlib
+                    import io
                     buf = io.StringIO()
                     with contextlib.redirect_stdout(buf):
                         gc = github_connect([opts["to"], app, "--replace-url", old_url])
@@ -712,9 +722,7 @@ def app_move(argv: list[str]) -> int:
                                       "still point to the old node (set dns ttl … --ttl 60 beforehand)"} if ttl_info["rest"] else {})}
     _, dip = forward(dst, ["ips"], subprocess.DEVNULL)
     dst_addr = ", ".join((dip.get("data") or {}).get("ipv4", []) + (dip.get("data") or {}).get("ipv6", [])) or dst["host"]
-    managed = {r["domain"] for r in (dns or {}).get("results") or []
-               if any(m in st for m in DNS_CHANGED_MARKS for st in r.get("steps") or [])
-               or any(st.startswith("CNAME") for st in r.get("steps") or [])}
+    managed = dns_managed_domains(dns)
     doms_manual = [d for d in doms if d.lower() not in managed]
     backup = backup_follow(app, src, dst, opts["from"], opts["to"])
     return out({"ok": True, "command": "app.move", "data": {

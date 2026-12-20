@@ -225,7 +225,7 @@ if command -v docker >/dev/null && [[ $EXISTING -eq 0 ]]; then
     exit 1
   fi
 fi
-if command -v docker >/dev/null && docker ps -a --format '{{.Names}} {{.Label "nodectl.system"}}' 2>/dev/null | grep -qx "traefik"; then
+if command -v docker >/dev/null && docker ps -a --format '{{.Names}} {{.Label "nodectl.system"}}' 2>/dev/null | grep -x "traefik" >/dev/null; then
   echo '{"ok":false,"command":"node.init","error":{"code":"NAME_CONFLICT","message":"A container named traefik that nodectl does not manage already exists – nothing was changed.","hint":"Rename or remove that container"}}'
   exit 1
 fi
@@ -234,7 +234,7 @@ port_busy() {  # works without ss/netstat: try to bind the port
   python3 -c "import socket,sys; s=socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('0.0.0.0', int(sys.argv[1])))" "$1" 2>/dev/null && return 1 || return 0
 }
 OWN_TRAEFIK=0
-if command -v docker >/dev/null && docker ps --format '{{.Names}} {{.Label "nodectl.system"}}' 2>/dev/null | grep -qx "traefik traefik"; then OWN_TRAEFIK=1; fi
+if command -v docker >/dev/null && docker ps --format '{{.Names}} {{.Label "nodectl.system"}}' 2>/dev/null | grep -x "traefik traefik" >/dev/null; then OWN_TRAEFIK=1; fi
 for p in 80 443; do
   if [[ $PREPARE -eq 0 && $OWN_TRAEFIK -eq 0 ]] && port_busy "$p"; then
     echo "{\"ok\":false,\"command\":\"node.init\",\"error\":{\"code\":\"PORT_IN_USE\",\"message\":\"Port $p is already in use (another web server?) – nothing was changed.\",\"hint\":\"sudo ss -ltnp shows the process\"}}"
@@ -242,7 +242,7 @@ for p in 80 443; do
   fi
 done
 # Services outside Docker that ufw would block (e.g. pm2/Node, NFS, databases)? Stop before that.
-if [[ $NO_FIREWALL -eq 0 ]] && ! { command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active"; }; then
+if [[ $NO_FIREWALL -eq 0 ]] && ! { command -v ufw >/dev/null && ufw status 2>/dev/null | grep "Status: active" >/dev/null; }; then
   PRE_SSH=$( (sshd -T 2>/dev/null || true) | awk '/^port /{print $2}' | sort -u | tr '\n' ' ')
   EXPOSED=$( (ss -tlnpH 2>/dev/null || true) | python3 -c '
 import sys
@@ -270,7 +270,7 @@ step "Packages"
 # Install only missing packages – never upgrade existing ones – and switch off Ubuntu's needrestart:
 # otherwise apt restarts running services (e.g. a production database on an existing server).
 export NEEDRESTART_SUSPEND=1 NEEDRESTART_MODE=l
-missing_pkgs() { for p in "$@"; do dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q "ok installed" || printf '%s ' "$p"; done; }
+missing_pkgs() { for p in "$@"; do dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep "ok installed" >/dev/null || printf '%s ' "$p"; done; }
 PKGS="ca-certificates curl gnupg git openssh-client python3"
 [[ $NO_FIREWALL -eq 1 ]] || PKGS="$PKGS ufw"
 [[ $NO_UPDATES -eq 1 ]] || PKGS="$PKGS unattended-upgrades"
