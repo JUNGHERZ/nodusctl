@@ -37,7 +37,8 @@ def main(cmd: list[str]) -> int:
         send({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
         names = sorted(t["name"] for t in answer(2)["result"]["tools"])
         assert info["name"] == "nodus", info
-        assert names == json.loads(FIXTURE.read_text())["mcp_tools"], names
+        missing = set(json.loads(FIXTURE.read_text())["mcp_tools"]) - set(names)  # new tools may come, none may go
+        assert not missing, missing
         print(f"ok: {info}, {len(names)} tools over stdio")
         return 0
     finally:

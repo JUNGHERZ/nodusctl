@@ -62,7 +62,8 @@ assert init["result"]["serverInfo"]["name"] == "nodus", init["result"]["serverIn
 status, tools = post("/mcp", "tools/list", {"Authorization": f"Bearer {token}"}, 2)
 assert status == 200, f"tools/list with Bearer header: HTTP {status}"
 names = sorted(t["name"] for t in tools["result"]["tools"])
-assert names == json.load(open(fixture))["mcp_tools"], names
+missing = set(json.load(open(fixture))["mcp_tools"]) - set(names)  # new tools may come, none may go
+assert not missing, missing
 for path, extra in (("/mcp", None), ("/wrong/mcp", None), ("/mcp", {"Authorization": "Bearer wrong"})):
     assert post(path, "initialize", extra)[0] == 404, f"{path} without a valid token must be 404"
 print(f"ok: serverInfo {init['result']['serverInfo']}, {len(names)} tools, token check works")

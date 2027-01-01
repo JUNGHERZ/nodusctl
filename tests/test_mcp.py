@@ -312,6 +312,7 @@ class Cleanup(unittest.IsolatedAsyncioTestCase):
                                  ("call", ["config", "set", "build_cache_days", "0"])])
 
 
+@unittest.skipUnless(HAVE_MCP, "Python package mcp is not installed")
 class RequestTimeout(unittest.IsolatedAsyncioTestCase):
     async def test_preview_then_token(self):
         m, calls, shown = server(), [], {"request_timeout": 60}
@@ -336,6 +337,7 @@ class RequestTimeout(unittest.IsolatedAsyncioTestCase):
         self.assertIn("node update a", e.exception.hint)
 
 
+@unittest.skipUnless(HAVE_MCP, "Python package mcp is not installed")
 class CommandLine(unittest.TestCase):
     def test_wrong_call_is_usage_as_json(self):
         m = server()
