@@ -1,4 +1,4 @@
-# Nodus – Specification (1.0.0)
+# Nodus – Specification (1.1.0)
 
 A lightweight tool to run Ubuntu nodes with Docker – built to be operated by AI agents (and by humans through an
 agent), not by humans at a terminal.
@@ -250,7 +250,7 @@ Fingerprint = `sha256:` + the first 12 hex characters. Every change sets `restar
 
 ## 7. Command reference
 
-`nodectl describe` is authoritative. Status 1.0.0:
+`nodectl describe` is authoritative. Status 1.1.0:
 
 | Group | Commands | Status |
 |---|---|---|

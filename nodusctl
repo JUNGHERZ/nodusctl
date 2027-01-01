@@ -55,7 +55,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 HERE = Path(__file__).resolve().parent
 SKILL_DIR = HERE / "skills" / "nodus"   # the skill nodus, in the repository and in the npm package
 CONF = Path(os.environ.get("NCTL_CONFIG", Path.home() / ".config" / "nodectl" / "nodes.json"))

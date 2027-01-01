@@ -15,7 +15,7 @@
 # Output: exactly one JSON object at the end (like nodectl).
 set -euo pipefail
 
-VERSION="1.0.0"
+VERSION="1.1.0"
 MODE=native DOMAIN="" PORT=8765 SCOPE=operate SHOW_URL=0 NO_START=0 PURGE=0 REBUILD=0 VERBUND="" NODE_NAME=""
 ADD_NODE="" ADD_HOST="" ADD_PORT=22 ADD_USER=nodectl ACTION=install
 while [[ $# -gt 0 ]]; do

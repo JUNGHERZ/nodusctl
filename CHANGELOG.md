@@ -4,6 +4,10 @@ All notable changes to Nodus are documented in this file. The format follows [Ke
 
 ## [Unreleased]
 
+## [1.1.0] – 2027-01-01
+
+Two things from the first weeks of use: nodes clean up Docker's build cache by themselves, and uploads over slow lines get through.
+
 ### Added
 
 - **Build cache cleanup:** every node now deletes the Docker build cache that no build has used for 7 days, every night, two hours before the backup. Many rebuilds, by coding agents for example, had filled disks with it. Images, containers and volumes stay, so `rollback` keeps working. `nodectl cleanup` runs it by hand, `--dry-run` shows the size of the cache and an estimate first, and it waits for running deploys and builds. On Docker before 29.10 with the containerd image store it prunes with `--all`, because these versions wrongly take cache for shared with images and would keep it. When a disk Docker uses is above `alerts.disk_percent`, one cleanup of everything unused for 24 hours runs, at most once a day. The node setting `build_cache_days` changes the limit; 0 turns it off. Over MCP: `node_cleanup` and `node_settings`. Existing nodes get the timer with `nodusctl node update <node>`.
@@ -54,5 +58,6 @@ Nodus grew out of nodectl, an internal tool, and continues its version 0.12.
 - `USAGE` and `FORBIDDEN` always exit with code 2: `nodusctl github connect` without a known repository and `nodectl firewall sync` without root exited with 1.
 - A flag a command does not take is `USAGE` before anything runs. nodectl 0.12 ignored it, so a typo such as `--no-firewal`, or `--plan` for `nodusctl app move` (which has no preview), went unnoticed and the command ran. This holds for `nodectl` on the node, the commands `nodusctl` runs itself, the Easypanel migration and the command line of the MCP server, which no longer takes `--rotat` for `--rotate` either. A switch with a value (`--force=no`) is refused too. `--help` after a command shows its entry from `describe` and runs nothing, and the commands of `nodusctl` take `--name=value` as well. The flags that nodectl 0.12 documented, including `env generate --bytes`, still work.
 
-[Unreleased]: https://github.com/JUNGHERZ/nodusctl/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/JUNGHERZ/nodusctl/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/JUNGHERZ/nodusctl/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/JUNGHERZ/nodusctl/releases/tag/v1.0.0
