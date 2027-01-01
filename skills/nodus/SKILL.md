@@ -3,7 +3,7 @@ name: nodus
 description: Operates Ubuntu Docker nodes with Nodus, through the Nodus MCP connector or the nodusctl CLI (the agent on each node is nodectl). Set up and update nodes, status and diagnosis, create apps from GitHub, images or Compose, deploy, adopt, update and move them, .env secrets via one-time links, volumes, ports, domains with SSL, DNS, backups, metrics and migration from Easypanel. Use it for anything that concerns servers, containers, domains, deploys or secrets on these nodes. Also use it when a dictated or transcribed request names the tool in another form, such as Nodus, nodusctl, nodus CTL, Notus, Nodos or No dus, or by its old names nodectl and nctl.
 license: Apache-2.0
 metadata:
-  version: "1.1.0"
+  version: "1.1.1"
 ---
 
 # Operating Nodus
@@ -63,6 +63,10 @@ Read first, then change: `status` → `app show`/`plan` → change → `status`/
 - **Secrets never go into the chat.** Don't ask for passwords or API keys, and don't output values. Generate random values
   (`env generate`); the user enters external values through a one-time link (`env link`). Name only keys and
   fingerprints. Give links only to the user, never open them yourself. Details: `secrets.md`.
+- **The user sees your replies, not your tools' results or commands' output.** Write out what they need from it. A
+  one-time link goes into the reply in full, on a line of its own, with what it is for and how long it works; "here is
+  the link" without the link leaves them stuck. They may read only your last message: if you go on working after the
+  link, repeat it there. The same holds for previews: say what would happen, then ask.
 - **Destructive steps only after a clear yes.** Say first what will happen (downtime? data lost?). With the connector,
   a preview with `confirm_token` comes first; repeat the call with the token only after the user's OK. With nodusctl,
   `--confirm <app>`. `CONFIRM_REQUIRED` (exit 3) means: ask the user, don't repeat the call automatically.

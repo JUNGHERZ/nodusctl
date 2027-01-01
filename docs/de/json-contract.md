@@ -267,7 +267,7 @@ Eine Warnung hält den Befehl nicht auf; `ok` bleibt `true`. Sie weist auf etwas
 |---|---|
 | `SECRET_LIKE_VALUE` | Ein Wert, gesetzt mit `env set`, sieht nach Geheimnis aus; `env generate` oder `env link` nehmen. |
 | `SECRET_REVEALED` | Ein Geheimnis wurde im Klartext ausgegeben und protokolliert; sicher aufbewahren und aus dem Verlauf löschen. |
-| `LINK_IS_SECRET` | Der Link zeigt einmal ein Geheimnis; gib ihn nur dem Menschen. |
+| `LINK_IS_SECRET` | Der Link nimmt oder zeigt einmal ein Geheimnis. Der Mensch sieht diese Ausgabe nicht, deshalb schreibt ein Agent den Link (`reply_must_contain`) vollständig in seine Antwort und gibt ihn sonst niemandem. |
 | `LINK_REVEALS_SECRETS` | Der Link zeigt gespeicherte Werte im Klartext. |
 | `LINK_DOMAIN_DNS` | Die Link-Domain zeigt noch nicht auf diesen Knoten; Links gehen, sobald sie es tut. |
 | `WEBHOOK_BROKEN` | Nach `hook rotate` werden die Pushes von GitHub abgelehnt, bis das neue Secret dort eingetragen ist; das Nachschauen läuft weiter. |

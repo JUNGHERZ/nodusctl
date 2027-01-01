@@ -313,6 +313,27 @@ class Cleanup(unittest.IsolatedAsyncioTestCase):
 
 
 @unittest.skipUnless(HAVE_MCP, "Python package mcp is not installed")
+class Links(unittest.IsolatedAsyncioTestCase):
+    """The person sees the agent's reply, not the result: each link says that it has to be written there."""
+
+    async def test_every_tool_that_hands_out_a_link(self):
+        m, url = server(), "https://web-1.example.com/l/abc"
+
+        async def nodectl(node, args, stdin=None, timeout=180):
+            return {"ok": True, "data": {"app": "shop", "url": url, "expires_at": "2027-01-01T12:00:00+00:00"}}
+
+        with mock.patch.object(m, "nodectl", nodectl):
+            answers = [await m.app_env("web-1", "shop", "link", key="API_KEY"), await m.app_webhook("web-1", "shop", "link"),
+                       await m.backup_target("web-1", "password_link"),
+                       await m.backup_target("web-1", "link", type="s3", repository="s3:https://s3.example.com/b"),
+                       await m.dns_settings("add_provider", provider="lua", type="luadns", node="web-1")]
+        for a in answers:
+            self.assertEqual(list(a["data"])[:2], ["reply_must_contain", "for_human_only"])
+            self.assertEqual((a["data"]["reply_must_contain"], a["data"]["url"]), (url, url))
+            self.assertIn("DOES NOT SEE THIS RESULT", a["data"]["for_human_only"])
+
+
+@unittest.skipUnless(HAVE_MCP, "Python package mcp is not installed")
 class RequestTimeout(unittest.IsolatedAsyncioTestCase):
     async def test_preview_then_token(self):
         m, calls, shown = server(), [], {"request_timeout": 60}

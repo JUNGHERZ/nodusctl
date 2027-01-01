@@ -55,7 +55,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 HERE = Path(__file__).resolve().parent
 SKILL_DIR = HERE / "skills" / "nodus"   # the skill nodus, in the repository and in the npm package
 CONF = Path(os.environ.get("NCTL_CONFIG", Path.home() / ".config" / "nodectl" / "nodes.json"))
@@ -590,8 +590,9 @@ def garage_connect(argv: list[str]) -> int:
     if (ts.get("data") or {}).get("password_generated"):
         c2, pl = forward(node, ["backup", "password-link"], subprocess.DEVNULL)
         data["password_link"] = (pl.get("data") or {}).get("url") if c2 == 0 else None
-        warnings.append({"code": "SAVE_RESTIC_PASSWORD", "message": "New backup password: open the link once and store the password "
-                         "in a password manager – without it the backups cannot be read"})
+        warnings.append({"code": "SAVE_RESTIC_PASSWORD", "message": "New backup password: open password_link once and store the password "
+                         "in a password manager – without it the backups cannot be read. Agents: the user does not see this output, "
+                         "so write the link into your reply to them, in full, and do not open it yourself"})
     data["next"] = f"nodusctl {name} backup run --all (or wait for the nightly run)"
     return out({"ok": code == 0, "command": "garage.connect", "data": data, "warnings": warnings}, 0 if code == 0 else 1)
 

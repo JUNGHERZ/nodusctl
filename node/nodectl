@@ -24,7 +24,7 @@ except ImportError:  # Python 3.10 (Ubuntu 22.04): apt install python3-tomli
     import tomli as tomllib
 from pathlib import Path
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 ROOT = Path(os.environ.get("NODECTL_ROOT", "/opt/nodectl"))
 APP_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}\Z")
 KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}\Z")
@@ -1191,6 +1191,8 @@ def agent_rules() -> list[str]:
         "`nodectl guide --install ~/.claude/skills/nodus`; in claude.ai ask the user to add the Nodus skill "
         "or the Nodus connector.",
         "Never ask for or print secrets in the chat: .env only via `nodectl env …` (values via stdin or one-time link).",
+        "The user sees your replies, not the output of your commands: write out what they need from it, above all one-time "
+        "links – in full, with what they are for and how long they work.",
         "Destructive actions (delete, restore, adopt, commands in containers) only after the user's explicit "
         "OK; nodectl requires --confirm for them.",
         "Commands/scripts in app containers: `nodectl app exec <app> --confirm <app> -- <command>` (logged, "
@@ -3267,6 +3269,19 @@ def cmd_config_set(args, opts):
 
 # --------------------------------------------------------------------------- env import & one-time links
 
+# A one-time link only helps once it reaches the person, and they see neither a command's output nor a tool's result.
+# Agents tend to forget that ("here is the link", without it), so each answer with a link says what to do with it.
+LINK_FOR_USER = ("The user does not see this output. Write the link into your reply to them, in full and on a line of its own, "
+                 "with what it is for and how long it works; if you go on working, repeat it in your last message. Give it to "
+                 "nobody else, and do not open it yourself.")
+
+
+def emit_link(command: str, link: dict, about: str, extra: list | None = None, **data) -> int:
+    """Answer with a one-time link; link = {url, expires_at, single_use}."""
+    return emit(command, {"reply_must_contain": link["url"], **data, **link},
+                [{"code": "LINK_IS_SECRET", "message": f"{LINK_FOR_USER} {about}"}, *(extra or [])])
+
+
 def cmd_env_import(args, opts):
     """Whole .env file via stdin. Merges by default; --replace removes keys missing from the file."""
     app = _arg(args, 0, "app")
@@ -3457,11 +3472,9 @@ def cmd_env_link(args, opts):
         warnings_extra = [{"code": "LINK_REVEALS_SECRETS", "message": "This link shows the stored values in plain text"}]
     else:
         warnings_extra = []
-    return emit("env.link", {"app": app, "mode": meta["mode"], "key": key, "url": f"https://{domain}/l/{token}",
-                             "expires_at": meta["expires"], "single_use": True,
-                             "after_submit": f"env ls {app} shows the new fingerprints; then apply {app}"},
-                [{"code": "LINK_IS_SECRET", "message": "Until used, the link is as secret as the secret itself – give it only to the user"}]
-                + warnings_extra)
+    return emit_link("env.link", {"url": f"https://{domain}/l/{token}", "expires_at": meta["expires"], "single_use": True},
+                     "Until used, it is as secret as the value itself.", warnings_extra, app=app, mode=meta["mode"], key=key,
+                     after_submit=f"env ls {app} shows the new fingerprints; then apply {app}")
 
 
 def start_link_container(token: str, domain: str) -> None:
@@ -4368,9 +4381,8 @@ def cmd_hook_link(args, opts):
     atomic_write(link_dir() / f"{token}.json", json.dumps(meta), 0o600)
     start_link_container(token, domain)
     audit("hook.link", app=app, ttl_min=ttl)
-    return emit("hook.link", {"app": app, "url": f"https://{domain}/l/{token}", "expires_at": meta["expires"],
-                              "single_use": True, "webhook_url": hook_url(app)},
-                [{"code": "LINK_IS_SECRET", "message": "The link shows the webhook secret once – give it only to the user"}])
+    return emit_link("hook.link", {"url": f"https://{domain}/l/{token}", "expires_at": meta["expires"], "single_use": True},
+                     "It shows the webhook secret once.", app=app, webhook_url=hook_url(app))
 
 
 def cmd_link_note(args, opts):
@@ -4383,7 +4395,7 @@ def cmd_link_note(args, opts):
     title = str(opts.get("title") or "Note")[:80]
     res = create_note_link(title, text, int(opts.get("ttl", 15)))
     audit("link.note", title=title, ttl_min=opts.get("ttl", 15))
-    return emit("link.note", res, [{"code": "LINK_IS_SECRET", "message": "Give it only to the user – shows the content once"}])
+    return emit_link("link.note", res, "It shows the content once.")
 
 
 def cmd_hook_secret(args, opts):
@@ -4599,9 +4611,8 @@ def cmd_backup_target_link(args, opts):
     atomic_write(link_dir() / f"{token}.json", json.dumps(meta), 0o600)
     start_link_container(token, domain)
     audit("backup.target.link", repository=b["repository"], ttl_min=ttl)
-    return emit("backup.target.link", {"url": f"https://{domain}/l/{token}", "expires_at": meta["expires"], "single_use": True,
-                                       "target": b, "after_submit": "backup target test, then backup password-link"},
-                [{"code": "LINK_IS_SECRET", "message": "Give it only to the user – they enter the S3 keys there"}])
+    return emit_link("backup.target.link", {"url": f"https://{domain}/l/{token}", "expires_at": meta["expires"], "single_use": True},
+                     "They enter the S3 keys there.", target=b, after_submit="backup target test, then backup password-link")
 
 
 def create_note_link(title: str, text: str, ttl: int = 15) -> dict:
@@ -4629,7 +4640,7 @@ def cmd_backup_password_link(args, opts):
             + "\nStore it in a password manager. Without this password the backups cannot be read.")
     res = create_note_link(f"Backup password {host}", text, int(opts.get("ttl", 30)))
     audit("backup.password.link")
-    return emit("backup.password-link", res, [{"code": "LINK_IS_SECRET", "message": "Give it only to the user – shows the password once"}])
+    return emit_link("backup.password-link", res, "It shows the password once, for their password manager.")
 
 
 def cmd_backup_target_show(args, opts):
@@ -7007,10 +7018,9 @@ def cmd_dns_provider_add(args, opts):
     hint = {"luadns": "LuaDNS: Account → API Keys (API must be enabled in the settings); email + API key",
             "ovh": "OVH: https://eu.api.ovh.com/createToken/ with permissions GET/POST/PUT/DELETE on /domain/zone/* "
                    "→ Application Key, Application Secret, Consumer Key"}[ptype]
-    return emit("dns.provider.add", {"provider": name, "type": ptype, "url": f"https://{domain}/l/{token}",
-                                     "expires_at": meta["expires"], "single_use": True, "where_to_get": hint,
-                                     "next": "then: nodectl dns provider ls (checks access)"},
-                [{"code": "LINK_IS_SECRET", "message": "Give the link to the user only"}])
+    return emit_link("dns.provider.add", {"url": f"https://{domain}/l/{token}", "expires_at": meta["expires"], "single_use": True},
+                     "They enter the credentials there.", provider=name, type=ptype, where_to_get=hint,
+                     next="then: nodectl dns provider ls (checks access)")
 
 
 def cmd_dns_provider_ls(args, opts):
@@ -7557,13 +7567,14 @@ def _sync_recv(args, opts):
 
 # --------------------------------------------------------------------------- build cache cleanup
 # Every build leaves layers behind for the next one, and Docker keeps them. `cleanup` deletes what no build has used for
-# build_cache_days, with `docker builder prune` and nothing else: images (rollback needs them, [deploy] keep_images
-# limits them), containers and volumes stay.
+# build_cache_days, through the build cache's own prune and nothing else: images (rollback needs them, [deploy]
+# keep_images limits them), containers and volumes stay.
 
 BUILD_CACHE_DAYS = 7           # default of the node setting build_cache_days; 0 = no cleanup
 DISK_FULL_HOURS = 24           # disk above alerts.disk_percent: unused for a day is enough, at most once a day
 CLEANUP_WAIT = 1800            # the timer and a job wait this long (seconds) for running deploys and builds
 CLEANUP_TIMEOUT = 3 * 3600
+CLEANUP_BATCH = 2000           # records per request to Docker
 CLEANUP_STALE_DAYS = 3         # doctor warns when the last successful run is older
 CLEANUP_NAME = "_cleanup"      # lock and state file; no app can have this name
 
@@ -7591,9 +7602,9 @@ def save_cleanup_state(**changes) -> None:
     atomic_write(ROOT / "state" / f"{CLEANUP_NAME}.json", json.dumps({**cleanup_state(), **changes}, indent=2), 0o640)
 
 
-def docker_api(path: str, timeout: int = 120) -> dict:
-    """GET from the Docker Engine API, for what the CLI rounds or cannot narrow down: `docker system df` measures
-    every volume too."""
+def docker_api(path: str, timeout: int = 120, method: str = "GET") -> dict:
+    """Ask the Docker Engine API, for what the CLI rounds or cannot narrow down: `docker system df` measures every
+    volume too."""
     import http.client
     host = os.environ.get("DOCKER_HOST") or "unix:///var/run/docker.sock"  # the same daemon as the CLI
     if not host.startswith("unix://"):
@@ -7607,7 +7618,7 @@ def docker_api(path: str, timeout: int = 120) -> dict:
 
     con = UnixConnection("docker", timeout=timeout)
     try:
-        con.request("GET", path)
+        con.request(method, path)
         res = con.getresponse()
         body = res.read()
     except http.client.HTTPException as e:
@@ -7615,12 +7626,12 @@ def docker_api(path: str, timeout: int = 120) -> dict:
     finally:
         con.close()
     if res.status != 200:
-        raise OSError(f"Docker API: HTTP {res.status} for {path}")
+        raise OSError(f"Docker API: HTTP {res.status} for {path.partition('?')[0]}: {body.decode(errors='replace').strip()[:300]}")
     return json.loads(body)
 
 
 def build_cache() -> list[dict] | None:
-    """The records of the build cache (ID, Parents, Type, Size, InUse, Shared, LastUsedAt); None if Docker won't say."""
+    """The records of the build cache (ID, parents, Type, Size, InUse, Shared, LastUsedAt); None if Docker won't say."""
     try:
         data = docker_api(f"/v{docker_api('/version', 30)['ApiVersion']}/system/df?type=build-cache&verbose=1", 300)
     except (OSError, ValueError, KeyError):
@@ -7636,9 +7647,9 @@ def docker_info(template: str) -> str:
 
 
 def docker_mixes_up_shared_cache() -> str | None:
-    """The version of a Docker that takes build cache for shared with an image as soon as its base image is on the node
-    as an image. `builder prune` then keeps it for good; only --all deletes it. This happens with the containerd image
-    store and is fixed in 29.10 (tested: 29.1.0 to 29.9.1 wrong, 29.10.0 and overlay2 right)."""
+    """The version of a Docker that marks build cache as shared with an image as soon as its base image is on the node as
+    an image, so that the mark says nothing. This happens with the containerd image store and is fixed in 29.10 (tested:
+    29.1.0 to 29.9.1 wrong, 29.10.0 and overlay2 right)."""
     version, _, store = docker_info("{{.ServerVersion}} {{json .DriverStatus}}").partition(" ")
     m = re.match(r"(\d+)\.(\d+)", version)
     return version if m and (int(m[1]), int(m[2])) < (29, 10) and "containerd.snapshotter" in store else None
@@ -7650,21 +7661,56 @@ def cache_bytes(records: list[dict] | None, every: bool = False) -> int | None:
     return None if records is None else sum(r.get("Size") or 0 for r in records if every or not r.get("Shared"))
 
 
-def freeable_bytes(records: list[dict], hours: int, every: bool = False) -> int:
-    """What `docker builder prune --filter until=<hours>h` (every: with --all) will probably delete; Docker itself has no
-    preview. A record stays if a build used it since, runs on it now or an image shares it, and so does everything it
-    was built on."""
+def cache_parents(record: dict) -> list[str]:
+    return record.get(" Parents") or record.get("Parents") or []  # the Engine API really names it with a space
+
+
+def unused_cache(records: list[dict], hours: int, every: bool = False) -> list[dict]:
+    """The records to delete, each one after all that was built on it. A record stays if a build used it in these hours,
+    runs on it now or an image shares it (every: that mark is wrong), and so does everything it was built on."""
     since = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%S")
-    by_id = {r.get("ID"): r for r in records}
+    by_id = {r["ID"]: r for r in records}
     stay = {i for i, r in by_id.items() if r.get("InUse") or (r.get("LastUsedAt") or r.get("CreatedAt") or "")[:19] > since
             or not every and (r.get("Shared") or r.get("Type") in ("internal", "frontend"))}
     todo = list(stay)
     while todo:
-        for parent in by_id[todo.pop()].get("Parents") or []:
+        for parent in cache_parents(by_id[todo.pop()]):
             if parent in by_id and parent not in stay:
                 stay.add(parent)
                 todo.append(parent)
-    return sum(r.get("Size") or 0 for i, r in by_id.items() if i not in stay)
+    gone = {i: r for i, r in by_id.items() if i not in stay}
+    children = dict.fromkeys(gone, 0)
+    for r in gone.values():
+        for parent in cache_parents(r):
+            if parent in gone:
+                children[parent] += 1
+    ready, order = [i for i, n in children.items() if not n], []
+    while ready:
+        r = gone[ready.pop()]
+        order.append(r)
+        for parent in cache_parents(r):
+            if parent in gone:
+                children[parent] -= 1
+                if not children[parent]:
+                    ready.append(parent)
+    return order
+
+
+def delete_cache(records: list[dict]) -> int:
+    """Delete these records of the build cache and nothing else; returns how many went. By id and not with a time limit
+    (`docker builder prune --filter until=`): after a restart of Docker, deleting a record marks the one below as used
+    just now, so that only the top layer of an old build would go, and the rest count as fresh again."""
+    from urllib.parse import urlencode
+    if not records:
+        return 0
+    api, deleted = docker_api("/version", 30)["ApiVersion"], 0
+    for n in range(0, len(records), CLEANUP_BATCH):  # one address holds the ids: children come first, see unused_cache
+        ids = "|".join(re.escape(r["ID"]) for r in records[n:n + CLEANUP_BATCH])
+        query = urlencode({"all": "1", "filters": json.dumps({"id": [f"^({ids})$"]})})
+        deleted += len(docker_api(f"/v{api}/build/prune?{query}", CLEANUP_TIMEOUT, "POST").get("CachesDeleted") or [])
+    if not deleted:
+        raise OSError(f"Docker deleted none of {len(records)} records")
+    return deleted
 
 
 def docker_disks() -> list[dict]:
@@ -7686,7 +7732,7 @@ def cmd_cleanup(args, opts):
     days = build_cache_days()
     full = bool(opts.get("disk-full"))
     trigger = "disk_full" if full else "timer" if opts.get("scheduled") else "manual"
-    until = f"{DISK_FULL_HOURS if full else days * 24}h"
+    hours = DISK_FULL_HOURS if full else days * 24
     version = docker_mixes_up_shared_cache() if days else None
     every = bool(version)
     warnings = [{"code": "BUILD_CACHE_SHARED", "message": f"Docker {version} cannot tell which build cache images still use. "
@@ -7695,12 +7741,13 @@ def cmd_cleanup(args, opts):
                  "hint": "Fixed in Docker 29.10. The update restarts Docker and with it the containers: plan it with the user"}] if every else []
     if opts.get("dry-run"):
         records = build_cache()
-        estimate = None if records is None else freeable_bytes(records, days * 24, every) if days else 0
+        estimate = None if records is None else cache_bytes(unused_cache(records, hours, every), True) if days else 0
         return emit("cleanup", {"dry_run": True, "build_cache_days": days, "cache_bytes": cache_bytes(records, every),
                                 "freeable_bytes_estimate": estimate, "disks": docker_disks(), "last": cleanup_state().get("last"),
                                 "note": "build_cache_days is 0: nothing is deleted" if not days else
-                                        "An estimate: Docker has no preview for a time limit. Layers that images use "
-                                        + ("are counted, so less disk space is gained." if every else "stay and are not counted.")}, warnings)
+                                        "What a cleanup would delete now. " + (
+                                            "Layers that images use are counted, so less disk space is gained." if every else
+                                            "Layers that images use stay and are not counted.")}, warnings)
     if not days:
         return emit("cleanup", {"trigger": trigger, "build_cache_days": 0, "skipped": "build_cache_days is 0"})
     if trigger == "timer" and app_busy(CLEANUP_NAME):
@@ -7721,19 +7768,18 @@ def cmd_cleanup(args, opts):
                                **({"disk_full_at": None} if full else {}))  # the watchdog may try again
             return emit("cleanup", {"trigger": trigger, "build_cache_days": days, "skipped": "still running", "running": busy})
         waited = round(time.monotonic() - started)
-        before, disks = cache_bytes(build_cache(), every), docker_disks()
-        free_before = sum(d["free_bytes"] for d in disks)
-        error, t0 = None, time.monotonic()
+        records, disks = build_cache(), docker_disks()
+        before, free_before = cache_bytes(records, every), sum(d["free_bytes"] for d in disks)
+        error, deleted, t0 = None, 0, time.monotonic()
         try:
-            r = docker(["builder", "prune", "--force", *(["--all"] if every else []), "--filter", f"until={until}"],
-                       timeout=CLEANUP_TIMEOUT, check=False)
-            if r.returncode != 0:
-                error = r.stderr.strip()[-400:] or f"exit code {r.returncode}"
-        except subprocess.TimeoutExpired:
-            error = f"not finished after {CLEANUP_TIMEOUT // 3600} hours"
+            if records is None:
+                raise OSError("Docker does not list its build cache")
+            deleted = delete_cache(unused_cache(records, hours, every))
+        except (OSError, ValueError, KeyError) as e:
+            error = str(e)[-400:] or type(e).__name__
         disks, after = disk_usage([d["mount"] for d in disks]), cache_bytes(build_cache(), every)
-        res = {"trigger": trigger, "build_cache_days": days, "unused_for": until,
-               "cache_before_bytes": before, "cache_after_bytes": after,
+        res = {"trigger": trigger, "build_cache_days": days, "unused_for": f"{hours}h",
+               "cache_before_bytes": before, "cache_after_bytes": after, "deleted_records": deleted,
                "freed_bytes": max(0, sum(d["free_bytes"] for d in disks) - free_before),
                "disk_percent": max((d["percent"] or 0 for d in disks), default=None),
                "seconds": round(time.monotonic() - t0, 1), **({"waited_seconds": waited} if waited else {})}
@@ -7742,7 +7788,7 @@ def cmd_cleanup(args, opts):
         audit("cleanup", **{k: res[k] for k in ("trigger", "unused_for", "freed_bytes", "cache_before_bytes", "cache_after_bytes")},
               error=error)
     if error:
-        f = Fail("DOCKER_FAILED", f"docker builder prune: {error}", "nodectl doctor; then run nodectl cleanup again")
+        f = Fail("DOCKER_FAILED", f"Build cache: {error}", "nodectl doctor; then run nodectl cleanup again")
         f.data = res
         raise f
     return emit("cleanup", res, warnings)

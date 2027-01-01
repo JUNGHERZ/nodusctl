@@ -15,7 +15,7 @@
 # Output: exactly one JSON object at the end (like nodectl).
 set -euo pipefail
 
-VERSION="1.1.0"
+VERSION="1.1.1"
 MODE=native DOMAIN="" PORT=8765 SCOPE=operate SHOW_URL=0 NO_START=0 PURGE=0 REBUILD=0 VERBUND="" NODE_NAME=""
 ADD_NODE="" ADD_HOST="" ADD_PORT=22 ADD_USER=nodectl ACTION=install
 while [[ $# -gt 0 ]]; do
@@ -137,7 +137,7 @@ print(json.dumps({"ok": True, "command": "install-mcp.monitor", "data": {
     "url_pattern": f"https://{dom}/status/<monitor-token>  (Prometheus: …/metrics)",
     "reveal_link": link or None,
     "how": "HTTP 200 = all good, 503 = something needs attention; values cached for 30 s",
-    "note": "Give reveal_link only to the user – it shows the address once (valid for 30 min)"}}, ensure_ascii=False))
+    "note": "The user does not see this output: write reveal_link into your reply to them, in full. It shows the address once (valid for 30 min); give it to nobody else and do not open it yourself"}}, ensure_ascii=False))
 PY
   exit 0
 fi

@@ -64,8 +64,10 @@ Let's Encrypt cannot reach the machines, so use a test CA:
 
 ### Build cache
 
-With `docker` wrapped on the test node so that `until=168h` becomes 20 seconds and `until=24h` 3 seconds, and Docker's data
-on a small ext4 disk (btrfs frees space late, so `freed_bytes` would be 0):
+With the line `hours = …` in the test node's `nodectl` changed to `(3 if full else 20) / 3600` (seconds instead of days),
+and Docker's data on a small ext4 disk (btrfs frees space late, so `freed_bytes` would be 0). Build images with several
+layers and a builder stage, and restart Docker between the build and the cleanup: with one layer, or without the restart,
+a cleanup that removes only the top layer looks right.
 
 - [ ] `node update` of an older node: `nodectl-cleanup.timer` is enabled, two hours before the backup, and has not run yet
 - [ ] Old cache is gone after `cleanup`, fresh cache is still used; `freed_bytes` matches the cache that went
@@ -235,6 +237,17 @@ and then on 29.1.0 and 29.8.2 with the containerd image store.
 - Docker 29 counts layers that images use as build cache (151 MB where Docker 28 says 21 MB); `cleanup` leaves them out.
 - `keep_images` does nothing for a Compose app that builds its own images: after four deploys, three nameless images were
   left on overlay2, none with the containerd image store (backlog, SPEC.md §17).
+
+### Again for 1.1.1, the same day
+
+On a production node, 1.1.0 freed 0.2 of 16.7 GB. The records there came from before a restart of Docker: `until=` deletes the
+top layer, and that marks the layer below as used just now. 29.1.0, 29.8.2 and 29.10.2 all do this. The checks above had
+missed it, because their images had one layer and Docker had not been restarted.
+
+With records picked by nodectl and deleted by id, on 28.5.2 (overlay2), 29.1.0, 29.8.2 and 29.10.2, each with a builder stage
+of three layers, two more in the final image and a restart in between: old cache gone (0 of 5 layers), fresh cache complete
+(5 of 5), `--dry-run` equal to what went, `rollback` fine. On 29.1.0 and 29.8.2 also: a deploy during a cleanup and a cleanup
+during a deploy, a build while unused records were deleted next to it 28 times, the timer, and the full disk.
 
 ## Long uploads, 2027-01-01
 

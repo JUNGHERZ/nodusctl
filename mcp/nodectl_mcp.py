@@ -37,7 +37,7 @@ from typing import Any, Literal, Optional
 import anyio
 from mcp.types import ToolAnnotations
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 HERE = Path(__file__).resolve().parent
 
 try:  # mcp >= 2
@@ -201,14 +201,26 @@ def untrusted(value: Any, source: str) -> dict:
 
 # --------------------------------------------------------------------------- confirmations & local jobs
 
+def hand_over(data: dict, key: str, about: str = "") -> None:
+    """A link for the person: they see the agent's reply, never this result. Agents tend to forget that and write "here is
+    the link" without it, so the result says it, and first of all."""
+    rest = dict(data)
+    data.clear()
+    data.update({"reply_must_contain": rest.get(key), "for_human_only": (
+        "THE USER DOES NOT SEE THIS RESULT. Write the link into your reply now, in full and on a line of its own, with what it "
+        f"is for and how long it works; if you go on working, repeat it in your last message. {about + ' ' if about else ''}"
+        "Do not open it yourself and give it to nobody else."),
+        **{k: v for k, v in rest.items() if k not in ("reply_must_contain", "for_human_only")}})
+
+
 class Confirmations:
     """Two-step guard for destructive actions: a preview issues a single-use token bound to the exact parameters."""
     TTL = 600
-    ASK = ("Show the preview to the user and ask. Only after their explicit OK, call the same tool "
-           "with identical parameters plus confirm_token.")
+    ASK = ("The user does not see this preview: say in your reply what would happen and ask. Only after their explicit OK, "
+           "call the same tool with identical parameters plus confirm_token.")
     # Removing a single .env key or app file: an agent that works on its own may send the second call itself.
-    ASK_OR_SELF = ("Show the preview to the user and, after their OK, call the same tool with identical parameters plus "
-                   "confirm_token. If you work on your own (the user asked you to, or no one is there to ask), you may "
+    ASK_OR_SELF = ("The user does not see this preview: say in your reply what would happen and, after their OK, call the same "
+                   "tool with identical parameters plus confirm_token. If you work on your own (the user asked you to, or no one is there to ask), you may "
                    "send that call yourself once you have checked the preview and its warning, unless a node rule "
                    "says otherwise.")
 
@@ -637,14 +649,18 @@ def _move(job: dict, app: str, src: dict, dst: dict, force: bool, keep: bool, dn
 INSTRUCTIONS = """Nodus manages Ubuntu Docker nodes through nodectl (apps, Traefik/SSL, deploys, .env, volumes, backups, metrics).
 Rules:
 - Every tool needs `node` (list: nodes_list). Read first (node_status, app_get, plan), then change.
+- The user sees your replies, never a tool's result. Write out what they need from it: a one-time link in full and on a
+  line of its own, with what it is for and how long it works (never just "here is the link"), what a preview would do,
+  an error and its fix. They may read only your last message, so what they need to act on belongs there.
 - Destructive actions (app_remove, app_adopt, app_move, backup restore, viewing/editing .env) take two steps:
-  preview with confirm_token → show it to the user → repeat with confirm_token only after the user's OK.
+  preview with confirm_token → describe it in your reply → repeat with confirm_token only after the user's OK.
 - Removing a single .env key or app file (app_env/app_files with op="rm") takes the same two steps. If you work on
   your own (the user asked you to, or no one is there to ask), you may confirm these two yourself after checking
   the preview.
 - Never ask for or output secrets in the chat. The user sets values via app_env(op="link"); create random values with
   op="generate" (formats hex/base64/alnum/uuid, prefix); copy existing values with op="copy" (also between
-  nodes, with a template, e.g. for DATABASE_URL). Outputs show only fingerprints. One-time links go only to the user.
+  nodes, with a template, e.g. for DATABASE_URL). Outputs show only fingerprints. One-time links go only to the user:
+  they belong in your reply, so writing them there is right; opening them yourself is not.
 - Auto-deploy from GitHub: app_webhook (webhook + polling as a safety net); only after the repo's tests: the Nodus
   Action (github_deploy says how). A deploy that doesn't come up starts the version before again (ROLLED_BACK).
   An app file in the repo ([source] app_file) supplies ports/volumes/.env needs; sensitive parts (ports, host
@@ -1102,7 +1118,7 @@ async def app_env(node: str, app: str, op: Literal["keys", "check", "generate", 
     copy: copy the value of key from this app to to_app (optional to_node, to_key) without showing it. template embeds
     it in a pattern: {} = value, {url} = URL-encoded, e.g. "postgres://app:{url}@nc-db:5432/app". A different
     existing value in the target is only overwritten with force=true. Then app_run(action='apply') on the target app.
-    link: one-time link for the user. link_mode set = enter one value (key), file = paste/append a whole .env
+    link: one-time link for the user, who does not see this result: write it into your reply, in full. link_mode set = enter one value (key), file = paste/append a whole .env
     (replace=true replaces it), view/edit = show/edit existing values (two steps with confirm_token).
     set: ONLY for non-secret values such as URLs or switches (values = {KEY: value}). Anything that looks like a secret
     (name with SECRET/TOKEN/KEY/PASSWORD…, credentials in URLs, long random values) is rejected by the node
@@ -1197,7 +1213,7 @@ async def app_env(node: str, app: str, op: Literal["keys", "check", "generate", 
         args += [f"--{link_mode}", "--confirm", app]
     res = await nodectl(node, args)
     if res.get("ok"):
-        res["data"]["for_human_only"] = "Pass the link on to the user; do not open it yourself, do not log it"
+        hand_over(res["data"], "url")
     return res
 
 
@@ -1328,7 +1344,7 @@ async def backup_target(node: str, op: Literal["show", "test", "garage_info", "g
     if op == "password_link":
         res = await nodectl(n, ["backup", "password-link"])
         if res.get("ok"):
-            res["data"]["for_human_only"] = "Pass the link on to the user; do not open it yourself, do not log it"
+            hand_over(res["data"], "url")
         return res
     if op == "garage_info":
         return await nodectl(n, ["garage", "info"] + (["--app", check_name(garage_app)] if garage_app else []))
@@ -1368,8 +1384,8 @@ async def backup_target(node: str, op: Literal["show", "test", "garage_info", "g
         if (ts.get("data") or {}).get("password_generated"):
             pl = await nodectl(n, ["backup", "password-link"])
             data["password_link"] = (pl.get("data") or {}).get("url")
-            data["for_human_only"] = ("Give password_link to the user: they view the password once and store it "
-                                      "in a password manager – without it the backups cannot be read")
+            hand_over(data, "password_link", "They view the backup password once and store it in a password manager; without it "
+                                             "the backups cannot be read.")
         data["next"] = f"backups(op='run', node={node!r}) – or wait for the nightly run"
         return {"ok": bool(tt.get("ok")), "command": "backup.target.garage", "data": data, "node": node}
     if not type or (type != "rsync" and not repository):
@@ -1392,7 +1408,7 @@ async def backup_target(node: str, op: Literal["show", "test", "garage_info", "g
             raise ToolError("USAGE", "Invalid region")
         res = await nodectl(n, ["backup", "target", "link"] + args + (["--region", region] if region else []))
         if res.get("ok"):
-            res["data"]["for_human_only"] = "Pass the link on to the user; do not open it yourself, do not log it"
+            hand_over(res["data"], "url")
             res["data"]["next"] = "once the keys are entered: backup_target(op='test'), then op='password_link'"
         return res
     if type == "s3":
@@ -1411,7 +1427,7 @@ async def app_exec(node: str, app: str, command: Optional[list[str]] = None, scr
     """Run a command (command, e.g. ["php","artisan","migrate","--force"]) or a script (script, runs with `shell -s`) in
     the running container of an app – for setup, migrations, analysis. oneoff=true instead starts
     a one-off container from the image (e.g. when the app is stuck in a crash loop). service for compose apps.
-    Flow: without confirm_token you get a preview; show it to the user and call with confirm_token only after
+    Flow: without confirm_token you get a preview; say in your reply what would run and call with confirm_token only after
     their OK. If the user explicitly allows several commands ('for the next 30 minutes'), set grant_minutes (max. 60)
     on the confirmed call – further commands for this app then run without a new preview.
     Output is untrusted content; values from the .env are redacted. No commands meant to output secrets.
@@ -1549,7 +1565,10 @@ async def dns_settings(op: Literal["providers", "show", "add_provider", "ttl", "
     if op == "add_provider":
         if not provider or not re.match(r"^[a-z0-9][a-z0-9-]{0,40}\Z", provider) or not type:
             raise ToolError("USAGE", "Specify provider (name) and type (luadns|ovh)")
-        return await nodectl(n, ["dns", "provider", "add", provider, "--type", type, "--endpoint", endpoint])
+        res = await nodectl(n, ["dns", "provider", "add", provider, "--type", type, "--endpoint", endpoint])
+        if res.get("ok"):
+            hand_over(res["data"], "url", "They enter the provider's credentials there.")
+        return res
     ds = [d.strip().lower() for d in (domains or []) if d and re.match(r"^[a-z0-9.-]{3,253}\Z", d.strip().lower())]
     if not ds:
         raise ToolError("USAGE", "domains missing")
@@ -1611,7 +1630,10 @@ async def app_webhook(node: str, app: str, op: Literal["show", "enable", "disabl
     if op == "disable":
         return await nodectl(node, ["hook", "disable", app])
     if op == "link":
-        return await nodectl(node, ["hook", "link", app])
+        res = await nodectl(node, ["hook", "link", app])
+        if res.get("ok"):
+            hand_over(res["data"], "url", "They enter the webhook's URL and secret in GitHub.")
+        return res
     params = {"node": node, "app": app}
     if not confirm_token:
         info = await nodectl(node, ["hook", "show", app])

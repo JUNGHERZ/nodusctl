@@ -1,4 +1,4 @@
-# Nodus – Specification (1.1.0)
+# Nodus – Specification (1.1.1)
 
 A lightweight tool to run Ubuntu nodes with Docker – built to be operated by AI agents (and by humans through an
 agent), not by humans at a terminal.
@@ -250,7 +250,7 @@ Fingerprint = `sha256:` + the first 12 hex characters. Every change sets `restar
 
 ## 7. Command reference
 
-`nodectl describe` is authoritative. Status 1.1.0:
+`nodectl describe` is authoritative. Status 1.1.1:
 
 | Group | Commands | Status |
 |---|---|---|
@@ -549,20 +549,21 @@ then `WATCHDOG_GAVE_UP` (in `status`/`doctor`), a new attempt after an hour. App
 The same timer also runs auto-deploy (section 16), ends expired handoff routes and starts the cleanup on a full disk.
 
 **`cleanup`** (timer `nodectl-cleanup.timer`, daily, two hours before the backup; `init.sh` and `node update` install it)
-deletes the build cache that no build has used for `build_cache_days` (`config set`, 0–365, default 7, 0 = off). It runs
-`docker builder prune --force --filter until=<days × 24>h` and nothing else: never images, containers or volumes, never
-`docker system prune`, no restart or configuration of the Docker daemon. `until` counts from the last use, and layers that
-an image uses stay (tested with Docker 28.5 on overlay2 and 29.10 with the containerd image store).
-- Docker before 29.10 with the containerd image store takes cache for shared with an image as soon as its base image is on
-  the node as an image, and then never prunes it. There, `cleanup` adds `--all`: images still stay, but the cache behind
-  them goes too once unused for so long. The answer says so (`BUILD_CACHE_SHARED`), and its sizes include layers of images.
+deletes the build cache that no build has used for `build_cache_days` (`config set`, 0–365, default 7, 0 = off): never
+images, containers or volumes, never `docker system prune`, no restart or configuration of the Docker daemon.
+- nodectl picks the records itself (`unused_cache`): unused for so long, not in use, not shared with an image, and nothing
+  that stays builds on them. It deletes exactly these by id, children first, through `POST /build/prune` of the Engine API.
+  Not with `docker builder prune --filter until=…`: after a restart of Docker, deleting a record marks the one below as used
+  just now, so only the top layer of each old build would go and the rest would count as fresh for another week.
+- Docker before 29.10 with the containerd image store marks cache as shared with an image as soon as its base image is on
+  the node as an image. There, `cleanup` leaves the mark aside: images still stay, but the cache behind them goes too once
+  unused for so long. The answer says so (`BUILD_CACHE_SHARED`), and its sizes include layers of images.
 - It waits while an app operation (lock of the app) or any build (`InUse` in the Engine API) is running: the timer and jobs
   up to 30 min, then `skipped`; by hand without `--async` it is `CONFLICT`. A deploy that starts meanwhile is not held up;
   BuildKit protects what a running build uses.
-- Result: `cache_before_bytes`, `cache_after_bytes` (without layers that images use; Docker 29 counts them in), and
-  `freed_bytes`, measured on the file systems of Docker's root directory and `/var/lib/containerd`.
-- `--dry-run`: `cache_bytes` and `freeable_bytes_estimate`. Docker has no preview for `until`, so nodectl works it out from
-  the records: unused for so long, not in use, not shared with an image, and nothing newer builds on it.
+- Result: `cache_before_bytes`, `cache_after_bytes` (without layers that images use; Docker 29 counts them in),
+  `deleted_records`, and `freed_bytes`, measured on the file systems of Docker's root directory and `/var/lib/containerd`.
+- `--dry-run`: `cache_bytes` and `freeable_bytes_estimate`, the size of the same selection; builds in between change it.
 - Full disk: when one of these file systems is at or above `alerts.disk_percent`, the watchdog starts one run with 24 h as a
   job, at most once in 24 hours (a run that had to be skipped does not count). Off with `build_cache_days = 0`.
 - Audit entry per run: `trigger` (`timer`, `manual`, `disk_full`), `unused_for`, bytes, `error` or `skipped`. The last run is

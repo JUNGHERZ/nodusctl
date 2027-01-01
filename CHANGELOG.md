@@ -4,6 +4,16 @@ All notable changes to Nodus are documented in this file. The format follows [Ke
 
 ## [Unreleased]
 
+## [1.1.1] – 2027-01-01
+
+### Fixed
+
+- **Build cache cleanup** removed almost nothing on nodes where Docker had been restarted since the builds: of each old build only the top layer went, and the rest counted as fresh again. `nodectl` now picks the unused layers itself and deletes exactly these, so a whole old build goes at once, and `--dry-run` shows the same selection. 1.1.0 also overstated the preview, because it did not see which layers build on which. Update nodes that run 1.1.0.
+
+### Changed
+
+- **One-time links reach the person:** answers with a one-time link now say that the person does not see the output and that the link belongs in the agent's reply, in full, with its purpose and how long it works (`reply_must_contain`). The same goes for previews before a confirmation. This holds for `nodectl`, the MCP server, the skill and the rules for agents on the node.
+
 ## [1.1.0] – 2027-01-01
 
 Two things from the first weeks of use: nodes clean up Docker's build cache by themselves, and uploads over slow lines get through.
@@ -58,6 +68,7 @@ Nodus grew out of nodectl, an internal tool, and continues its version 0.12.
 - `USAGE` and `FORBIDDEN` always exit with code 2: `nodusctl github connect` without a known repository and `nodectl firewall sync` without root exited with 1.
 - A flag a command does not take is `USAGE` before anything runs. nodectl 0.12 ignored it, so a typo such as `--no-firewal`, or `--plan` for `nodusctl app move` (which has no preview), went unnoticed and the command ran. This holds for `nodectl` on the node, the commands `nodusctl` runs itself, the Easypanel migration and the command line of the MCP server, which no longer takes `--rotat` for `--rotate` either. A switch with a value (`--force=no`) is refused too. `--help` after a command shows its entry from `describe` and runs nothing, and the commands of `nodusctl` take `--name=value` as well. The flags that nodectl 0.12 documented, including `env generate --bytes`, still work.
 
-[Unreleased]: https://github.com/JUNGHERZ/nodusctl/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/JUNGHERZ/nodusctl/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/JUNGHERZ/nodusctl/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/JUNGHERZ/nodusctl/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/JUNGHERZ/nodusctl/releases/tag/v1.0.0

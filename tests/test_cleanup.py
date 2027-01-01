@@ -1,4 +1,8 @@
-"""`nodectl cleanup`: deletes unused build cache and nothing else, waits for running work, and says what it did."""
+"""`nodectl cleanup`: deletes unused build cache and nothing else, waits for running work, and says what it did.
+
+Docker itself is a stand-in here. What the real one does with chains of layers, also after a restart, is in
+tests/smoke/e2e-checklist.md ("Build cache").
+"""
 from __future__ import annotations
 
 import contextlib
@@ -16,6 +20,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from unittest import mock
+from urllib.parse import parse_qs, urlsplit
 
 from _helpers import NODE_ROOT, NODECTL, REPO, nodectl
 
@@ -28,26 +33,35 @@ def ago(**kw) -> str:
 
 
 def record(id_, *, used=None, size=100, parents=(), **more) -> dict:
-    return {"ID": id_, "Parents": list(parents), "Type": "regular", "InUse": False, "Shared": False, "Size": size,
+    return {"ID": id_, " Parents": list(parents), "Type": "regular", "InUse": False, "Shared": False, "Size": size,
             "CreatedAt": ago(days=30), "LastUsedAt": used or ago(days=30), **more}
 
 
 class Docker:
-    """Stands in for nc.docker(): notes each call and answers the few that cleanup makes."""
+    """Stands in for nc.docker() and nc.docker_api(): notes what is called, and deletes like BuildKit: only what nothing
+    else builds on."""
 
-    def __init__(self, prune_rc=0, stderr=""):
-        self.calls, self.prune_rc, self.stderr = [], prune_rc, stderr
+    def __init__(self):
+        self.calls, self.requests, self.deleted, self.error, self.deaf = [], [], [], None, False
         self.version, self.store = "29.10.2", '[["driver-type","io.containerd.snapshotter.v1"]]'
 
     def __call__(self, args, timeout=120, check=True, stdin=None):
         self.calls.append(args)
-        rc = self.prune_rc if args[:2] == ["builder", "prune"] else 0
         out = "" if args[0] != "info" else f"{self.version} {self.store}\n" if "Version" in args[-1] else "/var/lib/docker\n"
-        return subprocess.CompletedProcess(args, rc, out, self.stderr if rc else "")
+        return subprocess.CompletedProcess(args, 0, out, "")
 
-    @property
-    def prunes(self):
-        return [c for c in self.calls if "prune" in c or "rm" in c or "rmi" in c]
+    def api(self, path, timeout=120, method="GET"):
+        if path == "/version":
+            return {"ApiVersion": "1.57"}
+        url = urlsplit(path)
+        self.requests.append((method, url.path))
+        if self.error:
+            raise OSError(self.error)
+        query = parse_qs(url.query)
+        pattern, = json.loads(query["filters"][0])["id"]
+        ids = [] if self.deaf else re.fullmatch(r"\^\((.*)\)\$", pattern)[1].split("|")
+        self.deleted += ids
+        return {"CachesDeleted": ids or None, "SpaceReclaimed": 0}
 
 
 class Case(unittest.TestCase):
@@ -57,8 +71,8 @@ class Case(unittest.TestCase):
         self.docker = Docker()
         self.free = iter([10 * GIB, 13 * GIB])
         self.percent = 50.0
-        self.cache = [[record("a", size=5 * GIB)], [record("a", size=5 * GIB)], []]
-        for name, value in {"ROOT": self.root, "docker": self.docker, "build_cache": self.records,
+        self.cache = [[record("a", size=5 * GIB)], [record("a", size=5 * GIB)], []]  # waiting, before, after
+        for name, value in {"ROOT": self.root, "docker": self.docker, "docker_api": self.docker.api, "build_cache": self.records,
                             "docker_disks": self.disks, "disk_usage": lambda paths: self.disks()}.items():
             patch = mock.patch.object(nc, name, value)
             patch.start()
@@ -108,16 +122,20 @@ class Setting(Case):
 
 
 class Run(Case):
-    def test_only_builder_prune(self):
+    def test_only_the_build_cache(self):
         res = self.run_cleanup()
-        self.assertEqual(self.docker.prunes, [["builder", "prune", "--force", "--filter", "until=168h"]])
+        self.assertEqual(self.docker.requests, [("POST", "/v1.57/build/prune")])
+        self.assertEqual((self.docker.deleted, res["deleted_records"]), (["a"], 1))
+        self.assertEqual({c[0] for c in self.docker.calls}, {"info"})
         self.assertEqual((res["cache_before_bytes"], res["cache_after_bytes"], res["freed_bytes"]), (5 * GIB, 0, 3 * GIB))
         self.assertEqual((res["trigger"], res["unused_for"]), ("manual", "168h"))
 
     def test_days_from_the_setting(self):
         self.setting("build_cache_days", 2)
-        self.run_cleanup("scheduled")
-        self.assertEqual(self.docker.prunes[0][-1], "until=48h")
+        cache = [record("three", used=ago(days=3)), record("one", used=ago(days=1))]
+        self.cache = [cache, cache, []]
+        self.assertEqual(self.run_cleanup("scheduled")["unused_for"], "48h")
+        self.assertEqual(self.docker.deleted, ["three"])
 
     def test_zero_deletes_nothing(self):
         self.setting("build_cache_days", 0)
@@ -128,13 +146,13 @@ class Run(Case):
         with mock.patch.object(nc, "spawn_job") as job:
             self.assertIsNone(nc.disk_full_cleanup())
         job.assert_not_called()
-        self.assertEqual(self.docker.prunes, [])
+        self.assertEqual(self.docker.requests, [])
 
     def test_dry_run_deletes_nothing(self):
         self.cache = [[record("old", size=7), record("new", size=3, used=ago(hours=1)), record("image", size=50, Shared=True)]]
         res = self.run_cleanup("dry-run")
         self.assertEqual((res["cache_bytes"], res["freeable_bytes_estimate"]), (10, 7))
-        self.assertEqual((self.docker.prunes, self.audit(), nc.cleanup_state()), ([], [], {}))
+        self.assertEqual((self.docker.requests, self.audit(), nc.cleanup_state()), ([], [], {}))
 
     def test_state_is_not_the_state_of_an_app(self):
         self.run_cleanup()
@@ -150,27 +168,35 @@ class Run(Case):
         self.assertEqual(nc.cleanup_state()["last_ok_at"], nc.cleanup_state()["last"]["at"])
 
     def test_failure_is_recorded(self):
-        self.docker.prune_rc, self.docker.stderr = 1, "database is locked"
+        self.docker.error = "database is locked"
         with self.assertRaises(nc.Fail) as e:
             self.run_cleanup()
         self.assertEqual((e.exception.code, e.exception.data["trigger"]), ("DOCKER_FAILED", "manual"))
         self.assertEqual(self.audit()[0]["error"], "database is locked")
         self.assertNotIn("last_ok_at", nc.cleanup_state())
 
-    def test_works_when_the_cache_cannot_be_read(self):
-        with mock.patch.object(nc, "build_cache", lambda: None):
-            res = self.run_cleanup()
-        self.assertEqual((res["cache_before_bytes"], res["freed_bytes"], len(self.docker.prunes)), (None, 3 * GIB, 1))
+    def test_cache_that_cannot_be_read_or_deleted_is_a_failure(self):
+        with mock.patch.object(nc, "build_cache", lambda: None), self.assertRaises(nc.Fail):
+            self.run_cleanup()
+        self.docker.deaf = True
+        with self.assertRaises(nc.Fail) as e:
+            self.run_cleanup()
+        self.assertIn("none of 1 records", e.exception.message)
+        self.assertEqual((self.docker.requests, len([a for a in self.audit() if a["error"]])), ([("POST", "/v1.57/build/prune")], 2))
+
+    def test_nothing_unused_asks_nothing_of_docker(self):
+        self.cache = [[record("a", used=ago(hours=1))]] * 3
+        self.assertEqual((self.run_cleanup()["deleted_records"], self.docker.requests), (0, []))
 
     def test_no_other_prune_in_the_program(self):
         """Limits of this command: never images, volumes, containers or `docker system prune`."""
-        calls = re.findall(r'docker\(\[("[a-z]+", "prune"[^\]]*)', NODECTL.read_text(encoding="utf-8"))
-        self.assertEqual(len(calls), 1)
-        self.assertTrue(calls[0].startswith('"builder", "prune"'))
+        src = NODECTL.read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r'docker\(\[[^\]]*"prune"', src), [])
+        self.assertEqual(re.findall(r"/([a-z]+)/prune", src), ["build"])
 
 
 class SharedMark(Case):
-    """Docker before 29.10 marks cache as shared with images that is not, and keeps it: there, --all is needed."""
+    """Docker before 29.10 marks cache as shared with images that is not: there, the mark is left aside."""
 
     def test_which_docker(self):
         containerd, overlay = self.docker.store, '[["Backing Filesystem","extfs"],["Supports d_type","true"]]'
@@ -181,11 +207,14 @@ class SharedMark(Case):
                 self.docker.version, self.docker.store = version, store
                 self.assertEqual(nc.docker_mixes_up_shared_cache(), version if wrong else None)
 
-    def test_prune_with_all_and_a_warning(self):
+    def test_mark_left_aside_with_a_warning(self):
+        cache = [record("a", size=5, Shared=True)]
+        self.cache = [cache, cache, cache]
+        self.assertEqual((self.answer()["data"]["deleted_records"], self.docker.deleted), (0, []))  # 29.10: the mark counts
         self.docker.version = "29.8.2"
-        self.cache = [[], [record("a", size=5, Shared=True)], [record("b", size=2, Shared=True)]]
+        self.cache = [[], cache, [record("b", size=2, Shared=True)]]
         res = self.answer()
-        self.assertEqual(self.docker.prunes, [["builder", "prune", "--force", "--all", "--filter", "until=168h"]])
+        self.assertEqual(self.docker.deleted, ["a"])
         self.assertEqual((res["data"]["cache_before_bytes"], res["data"]["cache_after_bytes"]), (5, 2))
         self.assertEqual([w["code"] for w in res["warnings"]], ["BUILD_CACHE_SHARED"])
 
@@ -194,7 +223,7 @@ class SharedMark(Case):
         self.cache = [[record("old", size=7, Shared=True), record("new", size=3, Shared=True, used=ago(hours=1))]]
         res = self.answer("dry-run")
         self.assertEqual((res["data"]["cache_bytes"], res["data"]["freeable_bytes_estimate"]), (10, 7))
-        self.assertEqual((self.docker.prunes, len(res["warnings"])), ([], 1))
+        self.assertEqual((self.docker.requests, len(res["warnings"])), ([], 1))
 
     def test_nothing_of_it_otherwise(self):
         self.assertEqual(self.answer()["warnings"], [])
@@ -211,18 +240,18 @@ class RunningWork(Case):
             self.run_cleanup()
         self.assertEqual(e.exception.code, "CONFLICT")
         self.assertIn("shop", e.exception.message)
-        self.assertEqual((self.docker.prunes, self.audit()), ([], []))
+        self.assertEqual((self.docker.requests, self.audit()), ([], []))
 
     def test_timer_waits_then_cleans(self):
         lock = nc.AppLock("shop").__enter__()
         with mock.patch("time.sleep", side_effect=lambda s: lock.__exit__()) as sleep:
             self.run_cleanup("scheduled")
-        self.assertEqual((sleep.call_count, len(self.docker.prunes)), (1, 1))
+        self.assertEqual((sleep.call_count, self.docker.deleted), (1, ["a"]))
 
     def test_timer_gives_up_and_says_so(self):
         with nc.AppLock("shop"), mock.patch.object(nc, "CLEANUP_WAIT", 0):
             res = self.run_cleanup("scheduled")
-        self.assertEqual((res["skipped"], res["running"], self.docker.prunes), ("still running", ["shop"], []))
+        self.assertEqual((res["skipped"], res["running"], self.docker.requests), ("still running", ["shop"], []))
         self.assertIn("shop", self.audit()[0]["skipped"])
 
     def test_a_build_past_nodectl_counts(self):
@@ -240,10 +269,10 @@ class RunningWork(Case):
             self.assertIsNone(nc.disk_full_cleanup())            # tries again two minutes later
         job.assert_not_called()
         self.assertEqual((e.exception.code, e.exception.message), ("CONFLICT", "A cleanup is already running."))
-        self.assertEqual((self.docker.prunes, nc.cleanup_state()), ([], {}))
+        self.assertEqual((self.docker.requests, nc.cleanup_state()), ([], {}))
 
 
-class Estimate(unittest.TestCase):
+class Selection(unittest.TestCase):
     def test_what_stays(self):
         new = ago(hours=1)
         for name, records, freeable in (
@@ -254,7 +283,23 @@ class Estimate(unittest.TestCase):
                 ("in use, shared, internal", [record("a", InUse=True), record("b", Shared=True), record("c", Type="internal")], 0),
                 ("never used counts from its creation", [record("a", LastUsedAt=None), record("b", LastUsedAt=None, CreatedAt=new)], 100)):
             with self.subTest(name):
-                self.assertEqual(nc.freeable_bytes(records, 24), freeable)
+                self.assertEqual(nc.cache_bytes(nc.unused_cache(records, 24), True), freeable)
+                old_name = [{**{k: v for k, v in r.items() if k != " Parents"}, "Parents": r[" Parents"]} for r in records]
+                self.assertEqual(nc.cache_bytes(nc.unused_cache(old_name, 24), True), freeable)
+
+    def test_children_before_what_they_build_on(self):
+        """Docker deletes only what nothing else builds on, and a large cache goes in several requests."""
+        records = [record("base"), record("a", parents=["base"]), record("b", parents=["a"]), record("c", parents=["a", "base"]),
+                   record("d", parents=["b", "c"]), record("other")]
+        order = [r["ID"] for r in nc.unused_cache(records, 24)]
+        self.assertEqual(sorted(order), ["a", "b", "base", "c", "d", "other"])
+        for r in records:
+            for parent in r[" Parents"]:
+                self.assertLess(order.index(r["ID"]), order.index(parent))
+        docker = Docker()
+        with mock.patch.object(nc, "docker_api", docker.api), mock.patch.object(nc, "CLEANUP_BATCH", 4):
+            self.assertEqual(nc.delete_cache(nc.unused_cache(records, 24)), 6)
+        self.assertEqual((docker.deleted, len(docker.requests)), (order, 2))
 
 
 class DiskFull(Case):
@@ -273,8 +318,10 @@ class DiskFull(Case):
         self.assertEqual(job.call_count, 2)
 
     def test_a_day_instead_of_the_setting(self):
+        cache = [record("two", used=ago(days=2)), record("new", used=ago(hours=2))]
+        self.cache = [cache, cache, []]
         res = self.run_cleanup("disk-full")
-        self.assertEqual((res["trigger"], self.docker.prunes[0][-1]), ("disk_full", "until=24h"))
+        self.assertEqual((res["trigger"], res["unused_for"], self.docker.deleted), ("disk_full", "24h", ["two"]))
 
     def test_skipped_run_does_not_use_up_the_day(self):
         nc.save_cleanup_state(disk_full_at=nc.now())

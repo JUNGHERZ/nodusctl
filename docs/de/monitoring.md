@@ -102,12 +102,12 @@ nodusctl web-1 config set build_cache_days 3
 ```
 
 - **Was bleibt.** Images, Container und Volumes. `rollback` funktioniert weiter; `[deploy] keep_images` begrenzt die Images einer App. Nur der nächste Build von etwas, das eine Weile nicht gebaut wurde, dauert länger.
-- **Vorschau.** `--dry-run` löscht nichts. Es zeigt die Größe des Cache (`cache_bytes`) und eine Schätzung, was wegfiele (`freeable_bytes_estimate`), denn Docker hat für eine Zeitgrenze keine genaue Vorschau.
+- **Vorschau.** `--dry-run` löscht nichts. Es zeigt die Größe des Cache (`cache_bytes`) und was jetzt wegfiele (`freeable_bytes_estimate`). Alte Schichten, auf denen neuere aufbauen, bleiben, bis auch diese wegfallen.
 - **Antwort.** `cache_before_bytes` und `cache_after_bytes` sind der Cache ohne die Schichten, die Images nutzen, und `freed_bytes` ist der gewonnene Plattenplatz.
 - **Deploys gehen vor.** Solange ein Deploy, ein Backup, ein anderer Schritt einer App oder irgendein Docker-Build läuft, wartet der Timer bis zu 30 Minuten und lässt die Nacht dann aus. Von Hand lautet die Antwort `CONFLICT`; mit `--async` wartet der Job.
 - **Volle Platte.** Liegt eine Platte, die Docker nutzt, über `alerts.disk_percent`, startet der Timer des Watchdogs ein Aufräumen von allem, was 24 Stunden unbenutzt ist, höchstens einmal am Tag.
 - **Einstellung.** `build_cache_days` nimmt 0 bis 365 Tage; 0 schaltet all das ab.
-- **Docker vor 29.10.** Mit dem containerd-Image-Speicher erkennen diese Versionen nicht, welchen Cache Images noch nutzen, und würden das meiste behalten. Deshalb löscht `cleanup` dort auch den Cache hinter vorhandenen Images, wenn er so lange unbenutzt ist, und sagt das mit der Warnung `BUILD_CACHE_SHARED`. Die Images bleiben; nur der nächste Build einer solchen App beginnt von vorn.
+- **Docker vor 29.10.** Mit dem containerd-Image-Speicher erkennen diese Versionen nicht, welchen Cache Images noch nutzen. Deshalb löscht `cleanup` dort auch den Cache hinter vorhandenen Images, wenn er so lange unbenutzt ist, und sagt das mit der Warnung `BUILD_CACHE_SHARED`. Die Images bleiben; nur der nächste Build einer solchen App beginnt von vorn.
 
 Das Audit-Log hat für jeden Lauf einen Eintrag mit Auslöser (`timer`, `manual` oder `disk_full`), gewonnenem Platz und einem Fehler, falls es einen gab. `doctor` zeigt den letzten Lauf und warnt, wenn er fehlschlug oder der letzte erfolgreiche mehr als 3 Tage her ist. Über MCP: `node_cleanup` und `node_settings`.
 
@@ -145,7 +145,7 @@ Die Statusadresse ist für einen Überwachungsdienst: Uptime Kuma, UptimeRobot, 
 
 ```json
 {"ok": false, "checked_at": "2026-12-20T09:30:00Z", "nodes": {
-  "web-1": {"reachable": true, "version": "1.1.0", "memory_percent": 41.2, "disk_percent": 38.0, "load": [0.42, 0.37, 0.31],
+  "web-1": {"reachable": true, "version": "1.1.1", "memory_percent": 41.2, "disk_percent": 38.0, "load": [0.42, 0.37, 0.31],
             "apps": {"total": 4, "running": 3, "stopped": [], "down": ["api"]}, "traefik": "running", "cpu_percent": 12.5,
             "certs_expiring": [], "problems": ["api is deployed but not running"], "notes": [], "ok": false}},
  "age_seconds": 12}

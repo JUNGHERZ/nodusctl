@@ -267,7 +267,7 @@ A warning doesn't stop the command; `ok` stays `true`. It points to something a 
 |---|---|
 | `SECRET_LIKE_VALUE` | A value set with `env set` looks like a secret; use `env generate` or `env link`. |
 | `SECRET_REVEALED` | A secret was printed in plain text and logged; store it safely and clear it from the history. |
-| `LINK_IS_SECRET` | The link shows a secret once; give it only to the person. |
+| `LINK_IS_SECRET` | The link takes or shows a secret once. The person doesn't see this output, so an agent writes the link (`reply_must_contain`) into its reply, in full, and gives it to nobody else. |
 | `LINK_REVEALS_SECRETS` | The link shows stored values in plain text. |
 | `LINK_DOMAIN_DNS` | The link domain doesn't point to this node yet; links work once it does. |
 | `WEBHOOK_BROKEN` | After `hook rotate`, GitHub's pushes are rejected until the new secret is entered there; polling goes on. |

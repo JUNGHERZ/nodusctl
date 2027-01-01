@@ -8,7 +8,7 @@ Principle: values never pass through the chat or the model. Outputs show key, le
 2. **Generate random values yourself** – passwords, session/JWT secrets, `POSTGRES_PASSWORD`, `MYSQL_ROOT_PASSWORD`:
    `env generate <app> <KEY> [--length 32]` (MCP: `app_env(op="generate", key=…)`). Don't ask the user.
 3. **External values** (API keys, SMTP, Stripe): a one-time link for exactly this key:
-   `env link <app> <KEY>` (MCP: `app_env(op="link", key=…)`) → give the URL to the user.
+   `env link <app> <KEY>` (MCP: `app_env(op="link", key=…)`) → write the URL into your reply, in full: the user does not see the output.
 4. Non-secret values (URLs, switches, modes, numbers) may be set directly:
    MCP `app_env(op="set", values={"APP_URL": "https://…"})`, nodusctl `printf 'APP_URL=https://…\n' | nodusctl <node> env set <app>`.
    nodectl classifies every value: names with SECRET/TOKEN/KEY/PASSWORD/AUTH/SESSION…, credentials in URLs

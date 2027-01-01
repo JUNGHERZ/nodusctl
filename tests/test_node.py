@@ -1,14 +1,19 @@
 """Unit tests for pure functions of the node CLI (node/nodectl): input checks, app file rules, parsers, hashes."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import io
 import json
+import re
 import shutil
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
-from _helpers import NODE_ROOT, nodectl
+from _helpers import NODE_ROOT, NODECTL, nodectl
 
 nc = nodectl()
 
@@ -225,6 +230,55 @@ class Parsers(unittest.TestCase):
         name, args, opts = nc.parse(["app", "exec", "web", "--confirm", "web", "--", "sh", "-c", "ls --all"])
         self.assertEqual((name, args, opts["--"]), ("app exec", ["web"], ["sh", "-c", "ls --all"]))
         self.assertEqual(nc.parse([])[0], "describe")
+
+
+class Links(unittest.TestCase):
+    def test_answer_says_where_the_link_belongs(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            nc.emit_link("env.link", {"url": "https://x.example.com/l/a", "expires_at": "t", "single_use": True}, "About it.", app="shop")
+        a = json.loads(out.getvalue())
+        self.assertEqual((a["data"]["reply_must_contain"], a["data"]["app"]), ("https://x.example.com/l/a", "shop"))
+        self.assertEqual(a["warnings"][0]["code"], "LINK_IS_SECRET")
+        self.assertIn("The user does not see this output", a["warnings"][0]["message"])
+
+    def test_every_command_that_hands_out_a_link(self):
+        root = Path(tempfile.mkdtemp(prefix="nodus-links-"))
+        self.addCleanup(shutil.rmtree, root, True)
+        for d in ("apps", "env", "state", "backup"):
+            (root / d).mkdir()
+        (root / "apps" / "shop.toml").write_text(
+            'name = "shop"\ntype = "dockerfile"\n[source]\nrepo = "https://github.com/acme/shop.git"\n'
+            '[http]\ndomains = ["shop.example.com"]\nport = 80\n[deploy]\ntrigger = "webhook"\n')
+        patches = {"ROOT": root, "auto_link_domain": lambda *a, **k: ("node.example.com", []), "hook_sync": lambda *a, **k: None,
+                   "start_link_container": lambda *a, **k: None, "backup_secrets": lambda: {"RESTIC_PASSWORD": "x" * 20},
+                   "ensure_helper_image": lambda: "helper"}
+        calls = {"env.link": lambda: nc.cmd_env_link(["shop", "API_KEY"], {}),
+                 "env.link --view": lambda: nc.cmd_env_link(["shop"], {"view": True, "confirm": "shop"}),
+                 "hook.link": lambda: nc.cmd_hook_link(["shop"], {}),
+                 "link.note": lambda: nc.cmd_link_note([], {"title": "t"}),
+                 "backup.password-link": lambda: nc.cmd_backup_password_link([], {}),
+                 "backup.target.link": lambda: nc.cmd_backup_target_link([], {"type": "s3", "repository": "s3:https://s3.example.com/b"}),
+                 "dns.provider.add": lambda: nc.cmd_dns_provider_add(["lua"], {"type": "luadns"})}
+        with contextlib.ExitStack() as stack:
+            for name, value in patches.items():
+                stack.enter_context(mock.patch.object(nc, name, value))
+            for name, call in calls.items():
+                with self.subTest(command=name):
+                    out, stdin = io.StringIO(), io.StringIO("text")
+                    stdin.isatty = lambda: False
+                    with contextlib.redirect_stdout(out), mock.patch("sys.stdin", stdin):
+                        self.assertEqual(call(), 0)
+                    a = json.loads(out.getvalue())
+                    self.assertTrue(a["data"]["url"].startswith("https://node.example.com/l/"))
+                    self.assertEqual(list(a["data"])[0], "reply_must_contain")
+                    self.assertEqual(a["data"]["reply_must_contain"], a["data"]["url"])
+                    self.assertTrue(a["data"]["expires_at"] and a["data"]["single_use"])
+                    self.assertIn("LINK_IS_SECRET", [w["code"] for w in a["warnings"]])
+
+    def test_no_link_without_it(self):
+        src = NODECTL.read_text(encoding="utf-8")
+        self.assertEqual(len(re.findall(r'"LINK_IS_SECRET"', src)), 1, "each link goes out through emit_link()")
 
 
 class DnsZones(unittest.TestCase):

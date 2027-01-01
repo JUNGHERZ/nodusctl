@@ -102,12 +102,12 @@ nodusctl web-1 config set build_cache_days 3
 ```
 
 - **What stays.** Images, containers and volumes. `rollback` keeps working; `[deploy] keep_images` limits the images of an app. Only the next build of something that hasn't been built for a while takes longer.
-- **Preview.** `--dry-run` deletes nothing. It shows the size of the cache (`cache_bytes`) and an estimate of what would go (`freeable_bytes_estimate`), because Docker has no exact preview for a time limit.
+- **Preview.** `--dry-run` deletes nothing. It shows the size of the cache (`cache_bytes`) and what would go now (`freeable_bytes_estimate`). Old layers that newer ones build on stay until those go too.
 - **Answer.** `cache_before_bytes` and `cache_after_bytes` are the cache without the layers that images use, and `freed_bytes` is the disk space gained.
 - **Deploys go first.** While a deploy, a backup, another step of an app or any Docker build is running, the timer waits up to 30 minutes and then skips the night. By hand, the answer is `CONFLICT`; with `--async`, the job waits.
 - **Full disk.** When a disk Docker uses is above `alerts.disk_percent`, the watchdog's timer starts one cleanup of everything unused for 24 hours, at most once a day.
 - **Setting.** `build_cache_days` takes 0 to 365 days; 0 turns all of this off.
-- **Docker before 29.10.** With its containerd image store, these versions can't tell which cache images still use, and would keep most of it. So `cleanup` also deletes the cache behind existing images once it's unused for so long, and says so with the warning `BUILD_CACHE_SHARED`. The images stay; only the next build of such an app starts from scratch.
+- **Docker before 29.10.** With its containerd image store, these versions can't tell which cache images still use. So `cleanup` also deletes the cache behind existing images once it's unused for so long, and says so with the warning `BUILD_CACHE_SHARED`. The images stay; only the next build of such an app starts from scratch.
 
 The audit log has an entry for each run with its trigger (`timer`, `manual` or `disk_full`), the space gained and any error. `doctor` shows the last run, and warns when it failed or when the last successful one is more than 3 days old. Over MCP, `node_cleanup` and `node_settings`.
 
@@ -145,7 +145,7 @@ The status address is for a monitoring service: Uptime Kuma, UptimeRobot, Better
 
 ```json
 {"ok": false, "checked_at": "2026-12-20T09:30:00Z", "nodes": {
-  "web-1": {"reachable": true, "version": "1.1.0", "memory_percent": 41.2, "disk_percent": 38.0, "load": [0.42, 0.37, 0.31],
+  "web-1": {"reachable": true, "version": "1.1.1", "memory_percent": 41.2, "disk_percent": 38.0, "load": [0.42, 0.37, 0.31],
             "apps": {"total": 4, "running": 3, "stopped": [], "down": ["api"]}, "traefik": "running", "cpu_percent": 12.5,
             "certs_expiring": [], "problems": ["api is deployed but not running"], "notes": [], "ok": false}},
  "age_seconds": 12}
