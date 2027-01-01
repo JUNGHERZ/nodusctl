@@ -41,8 +41,8 @@ nodusctl web-1 job wait 20261220-101500-a1b2c3
 
 ```json
 {"ok": true, "command": "all.version",
- "data": {"web-1": {"ok": true, "command": "version", "node": "web-1", "data": {"version": "1.1.2"}, "warnings": []},
-          "web-2": {"ok": true, "command": "version", "node": "web-2", "data": {"version": "1.1.2"}, "warnings": []}}}
+ "data": {"web-1": {"ok": true, "command": "version", "node": "web-1", "data": {"version": "1.1.3"}, "warnings": []},
+          "web-2": {"ok": true, "command": "version", "node": "web-2", "data": {"version": "1.1.3"}, "warnings": []}}}
 ```
 
 ## Scopes

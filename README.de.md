@@ -8,7 +8,7 @@
 
 [🇬🇧 English](README.md) · **🇩🇪 Deutsch**
 
-[![Version](https://img.shields.io/badge/version-1.1.2-13798C)](CHANGELOG.md) [![Lizenz](https://img.shields.io/badge/lizenz-Apache--2.0-0B2545)](LICENSE) ![Ubuntu](https://img.shields.io/badge/Ubuntu-22.04%20%7C%2024.04-E95420?logo=ubuntu&logoColor=white) ![Python](https://img.shields.io/badge/python-%E2%89%A53.10-3776AB?logo=python&logoColor=white) ![Node.js](https://img.shields.io/badge/node-%E2%89%A520-339933?logo=node.js&logoColor=white) ![MCP](https://img.shields.io/badge/MCP-stdio%20%7C%20HTTP-2EC4B6)
+[![Version](https://img.shields.io/badge/version-1.1.3-13798C)](CHANGELOG.md) [![Lizenz](https://img.shields.io/badge/lizenz-Apache--2.0-0B2545)](LICENSE) ![Ubuntu](https://img.shields.io/badge/Ubuntu-22.04%20%7C%2024.04-E95420?logo=ubuntu&logoColor=white) ![Python](https://img.shields.io/badge/python-%E2%89%A53.10-3776AB?logo=python&logoColor=white) ![Node.js](https://img.shields.io/badge/node-%E2%89%A520-339933?logo=node.js&logoColor=white) ![MCP](https://img.shields.io/badge/MCP-stdio%20%7C%20HTTP-2EC4B6)
 
 *Nodus* ist lateinisch für Knoten (gesprochen „NO-dus“) und die Wurzel des englischen *node*, also genau dessen, was es betreut: die Knoten deines Verbunds. Es ist auch der Knoten, der ein Schiff am Kai hält. Nodus vertäut deine Apps sicher auf deinen Servern, und dein KI-Agent ist der Lotse, der sie dorthin bringt.
 

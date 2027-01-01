@@ -1,4 +1,4 @@
-# Nodus – Specification (1.1.2)
+# Nodus – Specification (1.1.3)
 
 A lightweight tool to run Ubuntu nodes with Docker – built to be operated by AI agents (and by humans through an
 agent), not by humans at a terminal.
@@ -250,7 +250,7 @@ Fingerprint = `sha256:` + the first 12 hex characters. Every change sets `restar
 
 ## 7. Command reference
 
-`nodectl describe` is authoritative. Status 1.1.2:
+`nodectl describe` is authoritative. Status 1.1.3:
 
 | Group | Commands | Status |
 |---|---|---|
@@ -560,6 +560,8 @@ images, containers or volumes, never `docker system prune`, no restart or config
   unused for so long. The answer says so (`BUILD_CACHE_SHARED`), and its sizes include layers of images.
 - It waits while an app operation (lock of the app) or any build (`InUse` in the Engine API) is running: the timer and jobs
   up to 30 min, then `skipped`; by hand without `--async` it is `CONFLICT`. BuildKit protects what a running build uses.
+- A layer marked as in use counts as a running build only when it was begun in the last 6 h. A deletion that is cut off leaves
+  such marks until Docker restarts; asked to end (`SIGTERM`), the cleanup therefore finishes its portion first.
 - Docker locks its whole build cache while it deletes, about a second per record on a busy node, and builds wait for that. So
   records go in portions of ten, and before each portion the cleanup waits for running app operations: a deploy that starts
   meanwhile waits for one portion at most. After 5 h the run ends, and the next one goes on.
@@ -749,5 +751,7 @@ Small findings from the end-to-end test of 1.0.0 (`tests/smoke/e2e-checklist.md`
   `claude -p --resume`, they are unknown (`CONFIRM_INVALID`) and the agent has to fetch a new preview.
 - The backup docs have no worked Garage example yet (app file with `[env] generate`, `garage.toml` through
   `file put`, `garage layout assign` and `apply`); the end-to-end checklist has a tested one.
+- `node update` from an older checkout or package puts that older version on the node without a word; it should refuse
+  unless told otherwise.
 - `skills/nodus/setup.md` says `status` reports `BACKUP_NOT_CONFIGURED` without a backup target; it does so only once
   an app has data (volumes or a database), as `docs/en/json-contract.md` says.

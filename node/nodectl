@@ -24,7 +24,7 @@ except ImportError:  # Python 3.10 (Ubuntu 22.04): apt install python3-tomli
     import tomli as tomllib
 from pathlib import Path
 
-VERSION = "1.1.2"
+VERSION = "1.1.3"
 ROOT = Path(os.environ.get("NODECTL_ROOT", "/opt/nodectl"))
 APP_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}\Z")
 KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}\Z")
@@ -5783,7 +5783,7 @@ def collect_metrics(interval: float = 1.0, with_volumes: bool = False) -> tuple[
                 and not (c["app"] and load_state(c["app"]).get("stopped")):
             warn("CONTAINER_NOT_RUNNING", f"{c['name']} is {c['state']} (exit code {c['exit_code']})", c["state"], None,
                  container=c["name"], app=c["app"], hint=f"nodectl logs {c['app'] or c['name']}")
-        if c["health"] == "unhealthy":
+        if c["health"] == "unhealthy" and c["state"] == "running":  # Docker marks a stopped container that way, too
             warn("CONTAINER_UNHEALTHY", f"{c['name']} is unhealthy", c["health"], None, container=c["name"], app=c["app"])
     data = {"schema": METRICS_SCHEMA, "timestamp": now(), "node": socket.gethostname(),
             "uptime_seconds": float(Path("/proc/uptime").read_text().split()[0]),
@@ -6879,7 +6879,7 @@ def dns_clients() -> dict:
     return out
 
 
-def ns_of(zone: str, resolver: str = "1.1.2.1") -> list[str]:
+def ns_of(zone: str, resolver: str = "1.1.3.1") -> list[str]:
     """NS records of a zone via a minimal DNS query (no dig needed). Empty list on any problem."""
     import random
     import struct
@@ -7576,6 +7576,7 @@ CLEANUP_WAIT = 1800            # the timer and a job wait this long (seconds) fo
 CLEANUP_TIMEOUT = 5 * 3600     # then the run ends, and the next one goes on
 CLEANUP_BATCH = 10             # records per request: Docker locks its build cache for as long as one takes (about a second
                                # per record on a busy node), and builds wait for that
+BUILD_HOURS = 6                # a layer in use that is older belongs to no running build
 CLEANUP_STALE_DAYS = 3         # doctor warns when the last successful run is older
 CLEANUP_NAME = "_cleanup"      # lock and state file; no app can have this name
 
@@ -7702,20 +7703,26 @@ def delete_cache(records: list[dict]) -> int:
     (`docker builder prune --filter until=`): after a restart of Docker, deleting a record marks the one below as used
     just now, so that only the top layer of an old build would go, and the rest count as fresh again. In small portions,
     and not while an app is being deployed: a large cache takes an hour or more, and nobody should have to wait for it."""
+    import signal
     import time
     from urllib.parse import urlencode
     if not records:
         return 0
-    api, deleted, end = docker_api("/version", 30)["ApiVersion"], 0, time.monotonic() + CLEANUP_TIMEOUT
-    for n in range(0, len(records), CLEANUP_BATCH):  # children come first, see unused_cache
-        while any(app_busy(a) for a in list_apps()) and time.monotonic() < end:
-            time.sleep(5)
-        if time.monotonic() >= end:
-            raise OSError(f"not finished after {CLEANUP_TIMEOUT // 3600} hours: {deleted} of {len(records)} records deleted; "
-                          "the next run goes on")
-        ids = "|".join(re.escape(r["ID"]) for r in records[n:n + CLEANUP_BATCH])
-        query = urlencode({"all": "1", "filters": json.dumps({"id": [f"^({ids})$"]})})
-        deleted += len(docker_api(f"/v{api}/build/prune?{query}", 1800, "POST").get("CachesDeleted") or [])
+    api, deleted, end, stop = docker_api("/version", 30)["ApiVersion"], 0, time.monotonic() + CLEANUP_TIMEOUT, []
+    # asked to end (systemctl stop, kill): finish the portion first, a request cut off leaves layers marked as in use
+    before = signal.signal(signal.SIGTERM, lambda *_: stop.append("stopped"))
+    try:
+        for n in range(0, len(records), CLEANUP_BATCH):  # children come first, see unused_cache
+            while any(app_busy(a) for a in list_apps()) and time.monotonic() < end and not stop:
+                time.sleep(5)
+            if stop or time.monotonic() >= end:
+                raise OSError(f"{stop[0] if stop else f'not finished after {CLEANUP_TIMEOUT // 3600} hours'}: {deleted} of "
+                              f"{len(records)} records deleted; the next run goes on")
+            ids = "|".join(re.escape(r["ID"]) for r in records[n:n + CLEANUP_BATCH])
+            query = urlencode({"all": "1", "filters": json.dumps({"id": [f"^({ids})$"]})})
+            deleted += len(docker_api(f"/v{api}/build/prune?{query}", 1800, "POST").get("CachesDeleted") or [])
+    finally:
+        signal.signal(signal.SIGTERM, before)
     if not deleted:
         raise OSError(f"Docker deleted none of {len(records)} records")
     return deleted
@@ -7727,9 +7734,12 @@ def docker_disks() -> list[dict]:
 
 
 def running_work() -> list[str]:
-    """What a cleanup waits for: apps with a running operation (deploy, rollback, backup, move) and any other build."""
+    """What a cleanup waits for: apps with a running operation (deploy, rollback, backup, move) and any other build. A
+    build works on a layer it has just begun. Older ones in use are left from a deletion that was cut off: Docker keeps
+    that mark until it restarts, and waiting for it would be waiting for nothing."""
     busy = [a for a in list_apps() if app_busy(a)]
-    if not busy and any(r.get("InUse") for r in build_cache() or []):
+    since = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(hours=BUILD_HOURS)).strftime("%Y-%m-%dT%H:%M:%S")
+    if not busy and any(r.get("InUse") and (r.get("CreatedAt") or "")[:19] > since for r in build_cache() or []):
         busy.append("docker build")
     return busy
 
@@ -7922,7 +7932,10 @@ def cmd_doctor(args, opts):
     except Exception as e:
         _finding(f, "resources", "warn", f"Measurement failed: {e}")
     # apps
-    containers, _ = _docker_containers()
+    containers, unread = _docker_containers()
+    if containers is None:
+        _finding(f, "docker.containers", "fail", f"Docker did not list its containers ({unread}): the state of the apps is unknown",
+                 "nodectl doctor again; if it stays: systemctl status docker (as root)")
     by_app = {}
     for c in containers or []:
         if c["app"]:
@@ -7966,6 +7979,8 @@ def cmd_doctor(args, opts):
             _finding(f, f"app.{name}", "ok", f"intentionally stopped ({st['stopped']})", f"nodectl app remove {name} --confirm {name} if no longer needed", app=name)
         elif not st.get("applied_at"):
             _finding(f, f"app.{name}", "warn", "never started", f"nodectl plan {name}; nodectl apply {name}", app=name)
+        elif containers is None:
+            pass  # said above, once
         elif not cs:
             _finding(f, f"app.{name}", "fail", "Container missing", f"nodectl apply {name}", app=name)
         else:

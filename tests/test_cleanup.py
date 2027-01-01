@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socketserver
 import subprocess
 import tempfile
@@ -255,10 +256,16 @@ class RunningWork(Case):
         self.assertIn("shop", self.audit()[0]["skipped"])
 
     def test_a_build_past_nodectl_counts(self):
-        self.cache = [[record("x", InUse=True)]]
+        self.cache = [[record("x", InUse=True, CreatedAt=ago(minutes=2))]]
         with self.assertRaises(nc.Fail) as e:
             self.run_cleanup()
         self.assertIn("docker build", e.exception.message)
+
+    def test_marks_left_from_a_cut_off_deletion_do_not_count(self):
+        """Docker keeps them until it restarts; on such a node the cleanup waited every night and then gave up."""
+        cache = [record("left", InUse=True), record("old")]
+        self.cache = [cache, cache, [cache[0]]]
+        self.assertEqual((self.run_cleanup("scheduled")["deleted_records"], self.docker.deleted), (1, ["old"]))
 
     def test_one_at_a_time(self):
         self.percent = 99.0
@@ -320,6 +327,20 @@ class Portions(Case):
             self.assertEqual(nc.delete_cache(nc.unused_cache(records, 24)), 25)
         self.assertEqual((seen, len(self.docker.requests), len(self.docker.deleted)), ([0, 0, 0], 3, 25))
 
+    def test_asked_to_end_it_finishes_the_portion(self):
+        docker, records = self.docker, [record(f"r{i:02}") for i in range(25)]
+
+        def api(path, timeout=120, method="GET"):
+            if method == "POST":
+                os.kill(os.getpid(), signal.SIGTERM)
+            return docker.api(path, timeout, method)
+
+        before = signal.getsignal(signal.SIGTERM)
+        with mock.patch.object(nc, "docker_api", api), self.assertRaises(OSError) as e:
+            nc.delete_cache(nc.unused_cache(records, 24))
+        self.assertIn("stopped: 10 of 25 records", str(e.exception))
+        self.assertEqual((len(docker.deleted), signal.getsignal(signal.SIGTERM)), (10, before))
+
     def test_ends_in_time(self):
         with mock.patch.object(nc, "CLEANUP_TIMEOUT", 0), self.assertRaises(OSError) as e:
             nc.delete_cache([record("a")])
@@ -349,7 +370,7 @@ class DiskFull(Case):
 
     def test_skipped_run_does_not_use_up_the_day(self):
         nc.save_cleanup_state(disk_full_at=nc.now())
-        self.cache = [[record("x", InUse=True)]] * 3
+        self.cache = [[record("x", InUse=True, CreatedAt=ago(minutes=2))]] * 3
         with mock.patch.object(nc, "CLEANUP_WAIT", 0), mock.patch.dict(os.environ, {"NODECTL_JOB_ID": "x"}):
             self.assertEqual(self.run_cleanup("disk-full")["skipped"], "still running")
         self.assertIsNone(nc.cleanup_state()["disk_full_at"])

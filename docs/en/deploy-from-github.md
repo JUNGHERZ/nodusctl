@@ -128,7 +128,7 @@ Then copy the template `github/nodus-deploy.yml` to `.github/workflows/deploy.ym
       url: ${{ steps.deploy.outputs.url }}
     steps:
       - id: deploy
-        uses: JUNGHERZ/nodusctl/deploy@v1.1.2
+        uses: JUNGHERZ/nodusctl/deploy@v1.1.3
         with:
           url: ${{ vars.NODUS_DEPLOY_URL }}
           token: ${{ secrets.NODUS_DEPLOY_TOKEN }}

@@ -145,7 +145,7 @@ Die Statusadresse ist für einen Überwachungsdienst: Uptime Kuma, UptimeRobot, 
 
 ```json
 {"ok": false, "checked_at": "2026-12-20T09:30:00Z", "nodes": {
-  "web-1": {"reachable": true, "version": "1.1.2", "memory_percent": 41.2, "disk_percent": 38.0, "load": [0.42, 0.37, 0.31],
+  "web-1": {"reachable": true, "version": "1.1.3", "memory_percent": 41.2, "disk_percent": 38.0, "load": [0.42, 0.37, 0.31],
             "apps": {"total": 4, "running": 3, "stopped": [], "down": ["api"]}, "traefik": "running", "cpu_percent": 12.5,
             "certs_expiring": [], "problems": ["api is deployed but not running"], "notes": [], "ok": false}},
  "age_seconds": 12}

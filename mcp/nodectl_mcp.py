@@ -37,7 +37,7 @@ from typing import Any, Literal, Optional
 import anyio
 from mcp.types import ToolAnnotations
 
-VERSION = "1.1.2"
+VERSION = "1.1.3"
 HERE = Path(__file__).resolve().parent
 
 try:  # mcp >= 2

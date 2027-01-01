@@ -4,6 +4,14 @@ All notable changes to Nodus are documented in this file. The format follows [Ke
 
 ## [Unreleased]
 
+## [1.1.3] – 2027-01-01
+
+### Fixed
+
+- **Build cache cleanup** no longer waits for builds that do not exist. A cleanup that was cut off leaves layers marked as in use until Docker restarts; the next ones took that for a running build, waited 30 minutes and gave up. Asked to end, the cleanup now finishes its portion first, so that no such marks are left.
+- `doctor` no longer reports every app as `Container missing` when Docker does not list its containers for a moment; it says just that.
+- `metrics` and `doctor` no longer call a stopped container unhealthy.
+
 ## [1.1.2] – 2027-01-01
 
 ### Fixed
@@ -74,7 +82,8 @@ Nodus grew out of nodectl, an internal tool, and continues its version 0.12.
 - `USAGE` and `FORBIDDEN` always exit with code 2: `nodusctl github connect` without a known repository and `nodectl firewall sync` without root exited with 1.
 - A flag a command does not take is `USAGE` before anything runs. nodectl 0.12 ignored it, so a typo such as `--no-firewal`, or `--plan` for `nodusctl app move` (which has no preview), went unnoticed and the command ran. This holds for `nodectl` on the node, the commands `nodusctl` runs itself, the Easypanel migration and the command line of the MCP server, which no longer takes `--rotat` for `--rotate` either. A switch with a value (`--force=no`) is refused too. `--help` after a command shows its entry from `describe` and runs nothing, and the commands of `nodusctl` take `--name=value` as well. The flags that nodectl 0.12 documented, including `env generate --bytes`, still work.
 
-[Unreleased]: https://github.com/JUNGHERZ/nodusctl/compare/v1.1.2...HEAD
+[Unreleased]: https://github.com/JUNGHERZ/nodusctl/compare/v1.1.3...HEAD
+[1.1.3]: https://github.com/JUNGHERZ/nodusctl/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/JUNGHERZ/nodusctl/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/JUNGHERZ/nodusctl/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/JUNGHERZ/nodusctl/compare/v1.0.0...v1.1.0

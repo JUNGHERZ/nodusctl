@@ -258,6 +258,19 @@ build cache meanwhile (`system/df` ran into every time limit), so new builds wou
 client stopped the deletion at once and released the lock, without harm (tried on 29.1.0 first). With portions of ten on
 29.1.0: a deploy in the middle of 1,455 deletions took 24 instead of 14 seconds, and the cleanup went on after it.
 
+### And for 1.1.3
+
+After that deletion was cut off, the production node kept 73 records marked as in use, though nothing was built. 1.1.2 took them
+for a running build: it waited 30 minutes and deleted nothing. Docker drops such marks only when it restarts. On 29.1.0:
+
+- A deletion killed after 1.3 seconds left 128 of 780 records marked. The next cleanup did not wait and deleted them all (the
+  six hours were 20 seconds in the test copy).
+- A cleanup asked to end (`SIGTERM`) stopped after 30 of 475 records and left no marks.
+- `doctor` with a Docker that refuses `docker ps`: one finding instead of one for each app. A stopped container with a health
+  check is no longer called unhealthy.
+
+The checks of 1.1.1 passed again on 29.1.0 and 29.10.2.
+
 ## Long uploads, 2027-01-01
 
 On the same machines, with Traefik v3.6 from `init`; all checks under "Long uploads" passed.
