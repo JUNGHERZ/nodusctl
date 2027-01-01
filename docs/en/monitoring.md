@@ -28,7 +28,7 @@ nodusctl all status
 nodusctl web-1 doctor
 ```
 
-`doctor` checks Docker and its disk use, Traefik and Let's Encrypt, the sender allowlists of the firewall, one-time links, the resources, every app (configuration, containers, route, `.env`, DNS record, changes not applied yet), certificates that expire within 14 days, backups, the watchdog and orphaned volumes. It changes nothing. Each finding has `check`, `status` (`fail`, `warn` or `ok`), `message` and, where there is one, a `fix`; failures come first. Shortened:
+`doctor` checks Docker, its disk use and the last build cache cleanup, Traefik and Let's Encrypt, the sender allowlists of the firewall, one-time links, the resources, every app (configuration, containers, route, `.env`, DNS record, changes not applied yet), certificates that expire within 14 days, backups, the watchdog and orphaned volumes. It changes nothing. Each finding has `check`, `status` (`fail`, `warn` or `ok`), `message` and, where there is one, a `fix`; failures come first. Shortened:
 
 ```json
 {"ok": true, "command": "doctor", "node": "web-1", "data": {
@@ -89,7 +89,28 @@ The timer `nodectl-watchdog.timer` runs the watchdog every 2 minutes, the first 
 3. restarts containers that are `unhealthy` in two runs in a row, so after about 4 minutes; this needs a health check in the image or the app file;
 4. gives up after 3 interventions for an app within an hour (`WATCHDOG_GAVE_UP` in `status` and `doctor`) and tries again an hour later.
 
-Docker itself restarts a container that crashes (restart policy `unless-stopped` by default). The watchdog leaves alone apps stopped on purpose (`app stop`), proxies, redirects and apps with `[watchdog] enabled = false`. `nodusctl web-1 config set watchdog false` turns these checks off for a node; the same timer still runs auto-deploy (webhook jobs, polling) and ends the forwarding after a move.
+Docker itself restarts a container that crashes (restart policy `unless-stopped` by default). The watchdog leaves alone apps stopped on purpose (`app stop`), proxies, redirects and apps with `[watchdog] enabled = false`. `nodusctl web-1 config set watchdog false` turns these checks off for a node; the same timer still runs auto-deploy (webhook jobs, polling), ends the forwarding after a move and cleans up when a disk is full (see below).
+
+## Build cache
+
+Every build leaves layers behind that Docker keeps for the next one. With many rebuilds, by a coding agent for example, this cache grows to many gigabytes. So the timer `nodectl-cleanup.timer` runs `cleanup` every night, two hours before the backup, and deletes the build cache that no build has used for 7 days.
+
+```bash
+nodusctl web-1 cleanup --dry-run
+nodusctl web-1 cleanup
+nodusctl web-1 config set build_cache_days 3
+```
+
+- **What stays.** Images, containers and volumes. `rollback` keeps working; `[deploy] keep_images` limits the images of an app. Only the next build of something that hasn't been built for a while takes longer.
+- **Preview.** `--dry-run` deletes nothing. It shows the size of the cache (`cache_bytes`) and an estimate of what would go (`freeable_bytes_estimate`), because Docker has no exact preview for a time limit.
+- **Answer.** `cache_before_bytes` and `cache_after_bytes` are the cache without the layers that images use, and `freed_bytes` is the disk space gained.
+- **Deploys go first.** While a deploy, a backup, another step of an app or any Docker build is running, the timer waits up to 30 minutes and then skips the night. By hand, the answer is `CONFLICT`; with `--async`, the job waits.
+- **Full disk.** When a disk Docker uses is above `alerts.disk_percent`, the watchdog's timer starts one cleanup of everything unused for 24 hours, at most once a day.
+- **Setting.** `build_cache_days` takes 0 to 365 days; 0 turns all of this off.
+
+The audit log has an entry for each run with its trigger (`timer`, `manual` or `disk_full`), the space gained and any error. `doctor` shows the last run, and warns when it failed or when the last successful one is more than 3 days old. Over MCP, `node_cleanup` and `node_settings`.
+
+Don't use `docker system prune` or `docker image prune -a` on a node: they also delete the images `rollback` needs.
 
 ## Updates
 

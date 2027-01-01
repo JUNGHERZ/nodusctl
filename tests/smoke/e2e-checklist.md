@@ -62,6 +62,19 @@ Let's Encrypt cannot reach the machines, so use a test CA:
   versions, the old version answers again, exit 1; `status.last_error` explains it; `plan` shows no changes
 - [ ] Dockerfile app from GitHub (`https://github.com/traefik/whoami`, branch `master`): built, HTTPS
 
+### Build cache
+
+With `docker` wrapped on the test node so that `until=168h` becomes 20 seconds and `until=24h` 3 seconds, and Docker's data
+on a small ext4 disk (btrfs frees space late, so `freed_bytes` would be 0):
+
+- [ ] `node update` of an older node: `nodectl-cleanup.timer` is enabled, two hours before the backup, and has not run yet
+- [ ] Old cache is gone after `cleanup`, fresh cache is still used; `freed_bytes` matches the cache that went
+- [ ] `rollback` to the image before works after `cleanup`
+- [ ] `build_cache_days` 0: nothing is deleted by hand, by the timer or on a full disk
+- [ ] `cleanup` during a deploy: `CONFLICT`; with `--async` it waits; the deploy succeeds. A deploy during a cleanup succeeds
+- [ ] Disk above `alerts.disk_percent`: one run with 24 h, no second one the same day
+- [ ] `doctor` shows the last run, `audit` has an entry with trigger and bytes for each
+
 ### Hook and Action
 
 - [ ] `config set link_domain a.m7.test`, `hook enable gh --poll 0`
@@ -193,3 +206,16 @@ Found and fixed:
 
 Found, in the backlog (SPEC.md §17): the `<node>` hints, `doctor` after a rollback, a German message in `volume add`,
 confirmation tokens that do not survive a restart of the MCP server, a Garage example for the backup docs, and the skill's claim that `status` reports `BACKUP_NOT_CONFIGURED` on a node without apps.
+
+## Build cache cleanup, 2027-01-01
+
+Two OrbStack machines, Ubuntu 24.04 arm64, set up with nodectl 0.12.2 and then updated: Docker 29.10.2 with the
+containerd image store and Docker 28.5.2 with overlay2, Docker's data on ext4. All checks under "Build cache" passed on both.
+
+- `until` counts from the last use. Of two layers built 23 seconds before, `until=12s` deleted the one not used since and
+  kept the one used 2 seconds before.
+- The estimate of `--dry-run` matched what went (31.5 of 63 MB), and `freed_bytes` matched it on ext4.
+- A build finished while 15 prunes with `until=1s` ran next to it.
+- Docker 29 counts layers that images use as build cache (151 MB where Docker 28 says 21 MB); `cleanup` leaves them out.
+- `keep_images` does nothing for a Compose app that builds its own images: after four deploys, three nameless images were
+  left on overlay2, none with the containerd image store (backlog, SPEC.md §17).

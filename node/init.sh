@@ -161,6 +161,40 @@ EOF
   systemctl start nodectl-firewall.service >/dev/null 2>&1 || true
 }
 
+# Build cache: every night, two hours before the backup, delete what no build has used for build_cache_days
+install_cleanup_units() {
+  step "Build cache cleanup (daily)"
+  local at m
+  at=$(sed -nE 's/^OnCalendar=\*-\*-\* ([0-9]{1,2}:[0-9]{2}):00$/\1/p' /etc/systemd/system/nodectl-backup.timer 2>/dev/null | head -1 || true)
+  [[ "$at" =~ ^[0-9]{1,2}:[0-9]{2}$ ]] || at="03:15"
+  m=$(( (10#${at%:*} * 60 + 10#${at#*:} + 1440 - 120) % 1440 ))
+  cat > /etc/systemd/system/nodectl-cleanup.service <<'EOF'
+[Unit]
+Description=nodectl cleanup (unused Docker build cache)
+After=docker.service
+
+[Service]
+Type=oneshot
+User=nodectl
+Environment=NODECTL_ACTOR=timer
+ExecStart=/usr/local/bin/nodectl cleanup --scheduled
+EOF
+  cat > /etc/systemd/system/nodectl-cleanup.timer <<EOF
+[Unit]
+Description=nodectl cleanup daily
+
+[Timer]
+OnCalendar=*-*-* $(printf '%02d:%02d' $((m / 60)) $((m % 60))):00
+RandomizedDelaySec=20m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+  systemctl daemon-reload
+  systemctl enable --now nodectl-cleanup.timer >/dev/null 2>&1 || true
+}
+
 # Domain for one-time links: keep an existing one, else the node name if its DNS points to this server
 LINK_DOMAIN=""
 ensure_link_domain() {
@@ -187,6 +221,7 @@ if [[ $UPDATE -eq 1 ]]; then
   ensure_link_domain
   install_hook_units
   install_firewall_units
+  install_cleanup_units
   trap - ERR
   python3 - "$SSH_BANNER" "${STEPS[@]}" <<'PY'
 import json, os, socket, subprocess, sys
@@ -480,6 +515,7 @@ install_notices
 ensure_link_domain
 install_hook_units
 install_firewall_units
+install_cleanup_units
 
 trap - ERR
 export PREPARE
@@ -490,7 +526,7 @@ dv = subprocess.run(["docker", "version", "--format", "{{.Server.Version}}"], ca
 print(json.dumps({"ok": True, "command": "node.init", "node": socket.gethostname(),
                   "data": {"steps_done": steps, "docker_version": dv, "acme_email": email,
                            "ssh_user": "nodectl", "existing_host": sys.argv[2] == "1",
-                           "link_domain": os.environ.get("LINK_DOMAIN") or "none – nodectl config set link_domain <domain>", "backup_timer": "daily, inactive without a target", "metrics_timer": "every 5 min, 7 days of history", "watchdog_timer": "every 2 min",
+                           "link_domain": os.environ.get("LINK_DOMAIN") or "none – nodectl config set link_domain <domain>", "backup_timer": "daily, inactive without a target", "cleanup_timer": "daily, two hours before the backup", "metrics_timer": "every 5 min, 7 days of history", "watchdog_timer": "every 2 min",
                            **({"prepared": True, "traefik": "pulled, not started (the ports still belong to Easypanel)"}
                               if os.environ.get("PREPARE") == "1" else {}),
                            "next": (["Switch-over: migrate export --move-data → init --existing-host --during-migration → import --apply → uninstall"]

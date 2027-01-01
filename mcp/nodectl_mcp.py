@@ -776,6 +776,19 @@ async def node_doctor(node: str) -> dict:
     return await nodectl(node, ["doctor"], timeout=200)
 
 
+@tool("Clean up build cache", CHANGE_IDEM)
+async def node_cleanup(node: str, dry_run: bool = False, wait_seconds: int = 150) -> dict:
+    """Delete Docker build cache that no build on the node has used for build_cache_days (node_settings; default 7, 0 =
+    off). Images, containers and volumes stay, so rollback keeps working; only the next build of something not built
+    for a while takes longer. Each node does this every night by itself, and once a day with 24 hours when its disk is
+    above alerts.disk_percent; call it when space is needed now.
+    dry_run=true: preview with the size of the cache, an estimate of what would go, and the last run.
+    Runs as a job that first waits for running deploys and builds; state=running after wait_seconds → job_get."""
+    if dry_run:
+        return await nodectl(node, ["cleanup", "--dry-run"], timeout=200)
+    return await run_job(node, ["cleanup"], wait_seconds)
+
+
 @tool("Resource usage", RO)
 async def node_metrics(node: str, app: Optional[str] = None, since: Optional[str] = None, points: int = 60) -> dict:
     """CPU, RAM, swap, disks and network of the host and containers (schema nodectl.metrics/v1).
@@ -1476,10 +1489,12 @@ async def node_rules(node: str, text: Optional[str] = None) -> dict:
 
 
 @tool("Node settings", CHANGE_IDEM)
-async def node_settings(node: str, key: Optional[Literal["link_domain", "metrics_retention_days", "watchdog"]] = None,
+async def node_settings(node: str, key: Optional[Literal["link_domain", "metrics_retention_days", "build_cache_days",
+                                                         "watchdog"]] = None,
                         value: Optional[str] = None, alert: Optional[str] = None) -> dict:
     """Settings of a node. Without key/alert: show them. link_domain = domain for one-time links (<domain>, "auto" =
-    node name if its DNS points to the server, "off"); metrics_retention_days 1–90; watchdog true|false.
+    node name if its DNS points to the server, "off"); metrics_retention_days 1–90; build_cache_days 0–365 = the nightly
+    cleanup deletes build cache unused for so long (default 7, 0 = off; see node_cleanup); watchdog true|false.
     alert="<name>" with value 1–100 sets an alert threshold in % (names: see the output → alerts)."""
     if key is None and alert is None:
         return await nodectl(node, ["config", "show"])

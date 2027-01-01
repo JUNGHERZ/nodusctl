@@ -652,6 +652,8 @@ def validate_app(app: str, cfg: dict) -> list[dict]:
 # --------------------------------------------------------------------------- locking
 
 class AppLock:
+    busy = "Another operation is currently running for this app."
+
     def __init__(self, app: str):
         import fcntl
         self.fcntl = fcntl
@@ -662,7 +664,7 @@ class AppLock:
         try:
             self.fcntl.flock(self.fh, self.fcntl.LOCK_EX | self.fcntl.LOCK_NB)
         except BlockingIOError:
-            raise Fail("CONFLICT", "Another operation is currently running for this app.", "Wait a moment and try again")
+            raise Fail("CONFLICT", self.busy, "Wait a moment and try again")
         return self
 
     def __exit__(self, *exc):
@@ -1194,6 +1196,8 @@ def agent_rules() -> list[str]:
         "Commands/scripts in app containers: `nodectl app exec <app> --confirm <app> -- <command>` (logged, "
         "output without .env values) instead of `docker exec`.",
         "State and diagnostics: `nodectl status`, `nodectl doctor`.",
+        "Disk filling up: `nodectl cleanup` (build cache that no build has used for some days). Never `docker system prune` "
+        "or `docker image prune -a`: they also delete the images `nodectl rollback` needs.",
         "Do not touch containers that nodectl does not manage or services outside Docker unless the user explicitly "
         "asks for it. Node rules (below) take precedence.",
     ]
@@ -3118,6 +3122,7 @@ def cmd_helper_build(args, opts):
 def cmd_config_show(args, opts):
     cfg = node_config()
     out = {k: v for k, v in cfg.items() if k not in ("backup", "alerts")}
+    out["build_cache_days"] = build_cache_days()
     out["alerts"] = {**ALERT_DEFAULTS, **cfg.get("alerts", {})}
     return emit("config.show", out)
 
@@ -3137,6 +3142,10 @@ def cmd_config_set(args, opts):
     elif key == "metrics_retention_days":
         if not value.isdigit() or not 1 <= int(value) <= 90:
             raise Fail("USAGE", "metrics_retention_days 1–90", None, EXIT_USAGE)
+        cfg[key] = int(value)
+    elif key == "build_cache_days":
+        if not value.isdigit() or int(value) > 365:
+            raise Fail("USAGE", "build_cache_days 0–365 (0 = no cleanup)", None, EXIT_USAGE)
         cfg[key] = int(value)
     elif key == "link_domain":
         value = value.lower()
@@ -3167,7 +3176,7 @@ def cmd_config_set(args, opts):
             raise Fail("USAGE", "node_domain must be a hostname", None, EXIT_USAGE)
         cfg[key] = value
     else:
-        raise Fail("USAGE", f"Unknown key {key!r}", "link_domain, node_domain, metrics_retention_days, alerts.<name>, watchdog", EXIT_USAGE)
+        raise Fail("USAGE", f"Unknown key {key!r}", "link_domain, node_domain, metrics_retention_days, build_cache_days, alerts.<name>, watchdog", EXIT_USAGE)
     save_node_config(cfg)
     audit("config.set", key=key)
     return emit("config.set", {key: value, "thresholds": {**ALERT_DEFAULTS, **cfg.get("alerts", {})}})
@@ -5520,16 +5529,10 @@ def host_memory() -> dict:
             "swap_percent": round(100 * (st - sf) / st, 1) if st else 0.0}
 
 
-def host_disks(extra: list[str]) -> list[dict]:
+def disk_usage(paths: list[str]) -> list[dict]:
+    """The file systems these paths are on, each once; `mount` is the first path found on it."""
     seen, out = set(), []
-    mounts = []
-    for line in Path("/proc/mounts").read_text().splitlines():
-        dev, mnt, fs, mopts = line.split()[:4]
-        if "ro" in mopts.split(","):
-            continue  # read-only mounts cannot fill up
-        if fs in REAL_FS and not mnt.startswith(("/var/lib/docker/", "/run/", "/snap/")):
-            mounts.append(mnt.replace("\\040", " "))
-    for mnt in mounts + extra:
+    for mnt in paths:
         try:
             st = os.statvfs(mnt)
         except OSError:
@@ -5544,6 +5547,17 @@ def host_disks(extra: list[str]) -> list[dict]:
                     "percent": round(100 * used / (used + free), 1) if (used + free) else None,
                     "inodes_percent": round(100 * (st.f_files - st.f_ffree) / st.f_files, 1) if st.f_files else None})
     return out
+
+
+def host_disks(extra: list[str]) -> list[dict]:
+    mounts = []
+    for line in Path("/proc/mounts").read_text().splitlines():
+        dev, mnt, fs, mopts = line.split()[:4]
+        if "ro" in mopts.split(","):
+            continue  # read-only mounts cannot fill up
+        if fs in REAL_FS and not mnt.startswith(("/var/lib/docker/", "/run/", "/snap/")):
+            mounts.append(mnt.replace("\\040", " "))
+    return disk_usage(mounts + extra)
 
 
 def host_network() -> dict:
@@ -5658,7 +5672,7 @@ def collect_metrics(interval: float = 1.0, with_volumes: bool = False) -> tuple[
     for d in disks:
         if d["percent"] is not None and d["percent"] >= alerts["disk_percent"]:
             warn("DISK_HIGH", f"{d['mount']} is {d['percent']} % full", d["percent"], alerts["disk_percent"], mount=d["mount"],
-                 hint="Free up space: old images/build cache (see docker.disk.*.reclaimable_bytes)")
+                 hint="Free up space: `nodectl cleanup --dry-run` shows the build cache, docker.disk.* in the metrics the rest")
         if d["inodes_percent"] is not None and d["inodes_percent"] >= alerts["inode_percent"]:
             warn("INODES_HIGH", f"{d['mount']}: inodes {d['inodes_percent']} % used", d["inodes_percent"], alerts["inode_percent"], mount=d["mount"])
     for c in containers:
@@ -5970,7 +5984,7 @@ def cmd_app_adopt_cleanup(args, opts):
 # --------------------------------------------------------------------------- background jobs
 
 ASYNC_COMMANDS = {"deploy", "apply", "rollback", "backup run", "backup restore", "app adopt", "app update", "doctor",
-                  "app exec"}
+                  "app exec", "cleanup"}
 
 
 def jobs_dir() -> Path:
@@ -7458,6 +7472,230 @@ def _sync_recv(args, opts):
                            None if ok else {"code": "SYNC_FAILED", "message": err.strip()[-400:]})
 
 
+# --------------------------------------------------------------------------- build cache cleanup
+# Every build leaves layers behind for the next one, and Docker keeps them. `cleanup` deletes what no build has used for
+# build_cache_days, with `docker builder prune` and nothing else: images (rollback needs them, [deploy] keep_images
+# limits them), containers and volumes stay.
+
+BUILD_CACHE_DAYS = 7           # default of the node setting build_cache_days; 0 = no cleanup
+DISK_FULL_HOURS = 24           # disk above alerts.disk_percent: unused for a day is enough, at most once a day
+CLEANUP_WAIT = 1800            # the timer and a job wait this long (seconds) for running deploys and builds
+CLEANUP_TIMEOUT = 3 * 3600
+CLEANUP_STALE_DAYS = 3         # doctor warns when the last successful run is older
+CLEANUP_NAME = "_cleanup"      # lock and state file; no app can have this name
+
+
+class CleanupLock(AppLock):
+    busy = "A cleanup is already running."
+
+    def __init__(self):
+        super().__init__(CLEANUP_NAME)
+
+
+def build_cache_days() -> int:
+    days = node_config().get("build_cache_days", BUILD_CACHE_DAYS)
+    return days if isinstance(days, int) and days >= 0 else BUILD_CACHE_DAYS
+
+
+def cleanup_state() -> dict:
+    try:
+        return json.loads((ROOT / "state" / f"{CLEANUP_NAME}.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_cleanup_state(**changes) -> None:
+    atomic_write(ROOT / "state" / f"{CLEANUP_NAME}.json", json.dumps({**cleanup_state(), **changes}, indent=2), 0o640)
+
+
+def docker_api(path: str, timeout: int = 120) -> dict:
+    """GET from the Docker Engine API, for what the CLI rounds or cannot narrow down: `docker system df` measures
+    every volume too."""
+    import http.client
+    host = os.environ.get("DOCKER_HOST") or "unix:///var/run/docker.sock"  # the same daemon as the CLI
+    if not host.startswith("unix://"):
+        raise OSError(f"Docker API: no Unix socket in DOCKER_HOST ({host})")
+
+    class UnixConnection(http.client.HTTPConnection):
+        def connect(self):
+            self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.sock.settimeout(self.timeout)
+            self.sock.connect(host[len("unix://"):])
+
+    con = UnixConnection("docker", timeout=timeout)
+    try:
+        con.request("GET", path)
+        res = con.getresponse()
+        body = res.read()
+    except http.client.HTTPException as e:
+        raise OSError(f"Docker API: {type(e).__name__}") from e
+    finally:
+        con.close()
+    if res.status != 200:
+        raise OSError(f"Docker API: HTTP {res.status} for {path}")
+    return json.loads(body)
+
+
+def build_cache() -> list[dict] | None:
+    """The records of the build cache (ID, Parents, Type, Size, InUse, Shared, LastUsedAt); None if Docker won't say."""
+    try:
+        data = docker_api(f"/v{docker_api('/version', 30)['ApiVersion']}/system/df?type=build-cache&verbose=1", 300)
+    except (OSError, ValueError, KeyError):
+        return None
+    return (data.get("BuildCacheUsage") or {}).get("Items") or data.get("BuildCache") or []  # API 1.52 and later, before
+
+
+def cache_bytes(records: list[dict] | None) -> int | None:
+    """Size of the cache alone. Layers that images use are left out: they stay, and Docker counts them in since 29."""
+    return None if records is None else sum(r.get("Size") or 0 for r in records if not r.get("Shared"))
+
+
+def freeable_bytes(records: list[dict], hours: int) -> int:
+    """What `docker builder prune --filter until=<hours>h` will probably delete; Docker itself has no preview. A record
+    stays if a build used it since, runs on it now or an image shares it, and so does everything it was built on."""
+    since = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%S")
+    by_id = {r.get("ID"): r for r in records}
+    stay = {i for i, r in by_id.items() if r.get("InUse") or r.get("Shared") or r.get("Type") in ("internal", "frontend")
+            or (r.get("LastUsedAt") or r.get("CreatedAt") or "")[:19] > since}
+    todo = list(stay)
+    while todo:
+        for parent in by_id[todo.pop()].get("Parents") or []:
+            if parent in by_id and parent not in stay:
+                stay.add(parent)
+                todo.append(parent)
+    return sum(r.get("Size") or 0 for i, r in by_id.items() if i not in stay)
+
+
+def docker_disks() -> list[dict]:
+    """The file systems Docker fills: its own directory and, with the containerd image store, containerd's."""
+    try:
+        root = docker(["info", "--format", "{{.DockerRootDir}}"], check=False, timeout=30).stdout.strip()
+    except subprocess.TimeoutExpired:
+        root = ""
+    return disk_usage([root or "/var/lib/docker", "/var/lib/containerd"])
+
+
+def running_work() -> list[str]:
+    """What a cleanup waits for: apps with a running operation (deploy, rollback, backup, move) and any other build."""
+    busy = [a for a in list_apps() if app_busy(a)]
+    if not busy and any(r.get("InUse") for r in build_cache() or []):
+        busy.append("docker build")
+    return busy
+
+
+def cmd_cleanup(args, opts):
+    """Timer (--scheduled), watchdog (--disk-full) or by hand."""
+    import time
+    days = build_cache_days()
+    full = bool(opts.get("disk-full"))
+    trigger = "disk_full" if full else "timer" if opts.get("scheduled") else "manual"
+    until = f"{DISK_FULL_HOURS if full else days * 24}h"
+    if opts.get("dry-run"):
+        records = build_cache()
+        estimate = None if records is None else freeable_bytes(records, days * 24) if days else 0
+        return emit("cleanup", {"dry_run": True, "build_cache_days": days, "cache_bytes": cache_bytes(records),
+                                "freeable_bytes_estimate": estimate, "disks": docker_disks(), "last": cleanup_state().get("last"),
+                                "note": "An estimate: Docker has no preview for a time limit. Layers that images use stay "
+                                        "and are not counted." if days else "build_cache_days is 0: nothing is deleted"})
+    if not days:
+        return emit("cleanup", {"trigger": trigger, "build_cache_days": 0, "skipped": "build_cache_days is 0"})
+    if trigger == "timer" and app_busy(CLEANUP_NAME):
+        return emit("cleanup", {"trigger": trigger, "build_cache_days": days, "skipped": CleanupLock.busy})
+    with CleanupLock():
+        started = time.monotonic()
+        patient = bool(opts.get("scheduled") or os.environ.get("NODECTL_JOB_ID"))
+        busy = running_work()
+        while busy and patient and time.monotonic() - started < CLEANUP_WAIT:
+            time.sleep(15)
+            busy = running_work()
+        if busy and not patient:
+            raise Fail("CONFLICT", f"Still running: {', '.join(busy)}",
+                       f"Try again later, or use --async: the job waits up to {CLEANUP_WAIT // 60} minutes")
+        if busy:
+            audit("cleanup", trigger=trigger, skipped=f"still running: {', '.join(busy)}")
+            save_cleanup_state(skipped={"at": now(), "trigger": trigger, "running": busy},
+                               **({"disk_full_at": None} if full else {}))  # the watchdog may try again
+            return emit("cleanup", {"trigger": trigger, "build_cache_days": days, "skipped": "still running", "running": busy})
+        waited = round(time.monotonic() - started)
+        before, disks = cache_bytes(build_cache()), docker_disks()
+        free_before = sum(d["free_bytes"] for d in disks)
+        error, t0 = None, time.monotonic()
+        try:
+            r = docker(["builder", "prune", "--force", "--filter", f"until={until}"], timeout=CLEANUP_TIMEOUT, check=False)
+            if r.returncode != 0:
+                error = r.stderr.strip()[-400:] or f"exit code {r.returncode}"
+        except subprocess.TimeoutExpired:
+            error = f"not finished after {CLEANUP_TIMEOUT // 3600} hours"
+        disks, after = disk_usage([d["mount"] for d in disks]), cache_bytes(build_cache())
+        res = {"trigger": trigger, "build_cache_days": days, "unused_for": until,
+               "cache_before_bytes": before, "cache_after_bytes": after,
+               "freed_bytes": max(0, sum(d["free_bytes"] for d in disks) - free_before),
+               "disk_percent": max((d["percent"] or 0 for d in disks), default=None),
+               "seconds": round(time.monotonic() - t0, 1), **({"waited_seconds": waited} if waited else {})}
+        last = {"at": now(), **{k: res[k] for k in ("trigger", "unused_for", "freed_bytes", "cache_after_bytes")}, "error": error}
+        save_cleanup_state(last=last, skipped=None, **({} if error else {"last_ok_at": last["at"]}))
+        audit("cleanup", **{k: res[k] for k in ("trigger", "unused_for", "freed_bytes", "cache_before_bytes", "cache_after_bytes")},
+              error=error)
+    if error:
+        f = Fail("DOCKER_FAILED", f"docker builder prune: {error}", "nodectl doctor; then run nodectl cleanup again")
+        f.data = res
+        raise f
+    return emit("cleanup", res)
+
+
+def disk_full_cleanup() -> dict | None:
+    """Watchdog: a disk Docker fills is above alerts.disk_percent → one cleanup of everything unused for a day, at most
+    once in 24 hours. Off together with build_cache_days = 0."""
+    if not build_cache_days():
+        return None
+    day_ago = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=1)).isoformat()
+    if (cleanup_state().get("disk_full_at") or "") > day_ago or app_busy(CLEANUP_NAME):
+        return None
+    limit = {**ALERT_DEFAULTS, **node_config().get("alerts", {})}["disk_percent"]
+    percent = max((d["percent"] or 0 for d in docker_disks()), default=0)
+    if percent < limit:
+        return None
+    save_cleanup_state(disk_full_at=now())
+    return {"disk_percent": percent, "threshold": limit,
+            "job": spawn_job("cleanup", ["cleanup", "--disk-full"], actor_="watchdog")}
+
+
+def cleanup_finding(f: list, df: dict) -> None:
+    """doctor: the last cleanup, and what Docker could still give back."""
+    days, st = build_cache_days(), cleanup_state()
+    last, ok_at = st.get("last") or {}, st.get("last_ok_at")
+    gib = lambda n: f"{(n or 0) / 2**30:.1f} GiB"  # noqa: E731
+    stale = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=CLEANUP_STALE_DAYS)).isoformat()
+    timer = "As root: systemctl status nodectl-cleanup.timer; if it is missing: nodusctl node update <node>"
+    waiting = st.get("skipped") or {}
+    why = f"; skipped {waiting['at'][:16]}, still running: {', '.join(waiting.get('running') or [])}" if waiting.get("at") else ""
+    healthy = False
+    if not days:
+        _finding(f, "docker.cleanup", "ok", "Build cache is never deleted (build_cache_days = 0)")
+    elif last.get("error"):
+        _finding(f, "docker.cleanup", "warn", f"The last build cache cleanup failed ({last['at'][:16]}): {last['error']}", "nodectl cleanup")
+    elif (ok_at or _installed_at()) < stale:
+        _finding(f, "docker.cleanup", "warn", (f"Last build cache cleanup: {ok_at[:16]}, more than {CLEANUP_STALE_DAYS} days ago"
+                                               if ok_at else "The build cache has never been cleaned up") + why, f"nodectl cleanup. {timer}")
+    else:
+        healthy = True
+        _finding(f, "docker.cleanup", "ok", f"Last build cache cleanup: {ok_at[:16]} ({last.get('trigger')}), {gib(last.get('freed_bytes'))} freed"
+                 if ok_at else "Build cache cleanup runs every night; no run yet" + why)
+    cache, images = ((df.get(k) or {}).get("reclaimable_bytes") or 0 for k in ("build_cache", "images"))
+    if cache > 5 * 2**30 and not healthy:  # with a healthy cleanup, what is left was used in the last days
+        _finding(f, "docker.disk", "warn", f"{gib(cache)} of build cache that no running build needs", "nodectl cleanup --dry-run, then nodectl cleanup"
+                 if days else "nodectl config set build_cache_days 7, then nodectl cleanup")
+    if images > 5 * 2**30:
+        _finding(f, "docker.disk", "warn", f"{gib(images)} in images that no container uses",
+                 "Mostly earlier versions that rollback needs: lower [deploy] keep_images in the app files, the next deploy "
+                 "removes the rest")
+
+
+def _installed_at() -> str:
+    """When this nodectl was installed or updated, to give the first cleanup its three days."""
+    return _dt.datetime.fromtimestamp(os.stat(__file__).st_mtime, _dt.timezone.utc).isoformat()
+
+
 # --------------------------------------------------------------------------- doctor & watchdog
 
 def _finding(out: list, check: str, status: str, message: str, fix: str | None = None, **extra) -> None:
@@ -7517,11 +7755,7 @@ def cmd_doctor(args, opts):
         if not mw:
             h = data["host"]
             _finding(f, "resources", "ok", f"CPU {h['cpu']['percent']} %, RAM {h['memory']['percent']} %, Disk / {h['disks'][0]['percent'] if h['disks'] else '?'} %")
-        dd = data["docker"].get("disk") or {}
-        recl = sum((v or {}).get("reclaimable_bytes") or 0 for v in dd.values())
-        if recl > 5 * 2**30:
-            _finding(f, "docker.disk", "warn", f"{recl // 2**30} GiB reclaimable in old images/build cache",
-                     "docker image prune -a / docker builder prune (as root, after review)")
+        cleanup_finding(f, data["docker"].get("disk") or {})
     except Exception as e:
         _finding(f, "resources", "warn", f"Measurement failed: {e}")
     # apps
@@ -7636,7 +7870,7 @@ def watchdog_state() -> dict:
 
 def cmd_watchdog(args, opts):
     """Timer every 2 min: restart containers that stay unhealthy, re-create missing ones. Max 3 actions/hour per app.
-    Also: webhook jobs left in the inbox, polling of auto-deploy branches, receiver container."""
+    Also: webhook jobs left in the inbox, polling of auto-deploy branches, receiver container, cleanup on a full disk."""
     auto = {}
     for key, fn in (("receiver", ensure_hook_receiver), ("webhooks", hook_run), ("polled", poll_sources),
                     ("handoff_ended", handoff_expire)):
@@ -7646,15 +7880,20 @@ def cmd_watchdog(args, opts):
                 auto[key] = res
         except Exception as e:  # auto-deploy must never stop the watchdog
             auto[key] = {"error": f"{type(e).__name__}: {e}"[:300]}
+    try:
+        cleaning = disk_full_cleanup()
+    except Exception as e:
+        cleaning = {"error": f"{type(e).__name__}: {e}"[:300]}
+    more = {"disk_full_cleanup": cleaning} if cleaning else {}
     if node_config().get("watchdog") is False:
-        return emit("watchdog", {"enabled": False, "auto_deploy": auto})
+        return emit("watchdog", {"enabled": False, "auto_deploy": auto, **more})
     st = watchdog_state()
     now_ = _dt.datetime.now(_dt.timezone.utc)
     hour_ago = (now_ - _dt.timedelta(hours=1)).isoformat()
     actions, w = [], []
     containers, _ = _docker_containers()
     if containers is None:
-        return emit("watchdog", {"enabled": True, "actions": [], "note": "Docker not reachable", "auto_deploy": auto})
+        return emit("watchdog", {"enabled": True, "actions": [], "note": "Docker not reachable", "auto_deploy": auto, **more})
     t = next((c for c in containers if c["name"] == "traefik"), None)
     if t and t["state"] != "running":
         docker(["start", "traefik"], check=False, timeout=60)
@@ -7715,7 +7954,7 @@ def cmd_watchdog(args, opts):
             e["actions"].append(now_.isoformat())
             w.append({"code": "WATCHDOG_ACTION_FAILED", "app": name, "message": f.message[:200]})
     atomic_write(ROOT / "state" / "watchdog.json", json.dumps(st, indent=2), 0o640)
-    return emit("watchdog", {"enabled": True, "actions": actions, **({"auto_deploy": auto} if auto else {})}, w)
+    return emit("watchdog", {"enabled": True, "actions": actions, **({"auto_deploy": auto} if auto else {}), **more}, w)
 
 
 # --------------------------------------------------------------------------- dispatch
@@ -7795,7 +8034,7 @@ COMMANDS_TABLE = {
     "env link":       (cmd_env_link, "One-time link (HTTPS): set a value (KEY), paste/append .env (without KEY), --view to show, --edit to edit",
                        ["app", "KEY?"], ["--ttl MIN", "--replace", "--view --confirm <app>", "--edit --confirm <app>"], False, False),
     "config show":    (cmd_config_show, "Node settings", [], [], False, False),
-    "config set":     (cmd_config_set, "Node setting: link_domain (<domain>|auto|off), node_domain, metrics_retention_days, alerts.<name> (threshold %), watchdog (true|false)", ["key", "value"], [], False, False),
+    "config set":     (cmd_config_set, "Node setting: link_domain (<domain>|auto|off), node_domain, metrics_retention_days, build_cache_days (0 = no cleanup), alerts.<name> (threshold %), watchdog (true|false)", ["key", "value"], [], False, False),
     "metrics":        (cmd_metrics, "Resource usage in schema nodectl.metrics/v1: host (CPU, RAM, swap, disks, network) and Docker (per container/app)",
                        ["app?"], ["--interval SEC", "--volumes"], False, False),
     "metrics record": (cmd_metrics_record, "Store a compact sample (timer every 5 min)", [], [], False, False),
@@ -7858,6 +8097,8 @@ COMMANDS_TABLE = {
     "app sync-recv":  (cmd_app_sync_recv, "Internal (app move): receive volumes via rsync (stdin/stdout)", ["app"],
                        ["--plan <b64>", "--final", "--force"], False, True),
     "doctor":         (cmd_doctor, "Diagnosis: Docker, Traefik, certificates, DNS, apps, .env, backups, resources – each with a fix", [], [], False, False),
+    "cleanup":        (cmd_cleanup, "Delete build cache that no build has used for build_cache_days (timer: every night); images, containers and volumes stay",
+                       [], ["--dry-run"], False, False),
     "watchdog":       (cmd_watchdog, "Internal/timer: restart unhealthy containers, re-create missing ones (max. 3×/h per app)", [], [], False, False),
     "job status":     (cmd_job_status, "Status of a background job (running/done/failed/lost) with its result", ["job"], [], False, False),
     "job wait":       (cmd_job_wait, "Wait for a job (max. 170 s per call, then call again)", ["job"], ["--timeout SEC"], False, False),
@@ -7910,6 +8151,7 @@ VALUE_FLAGS = {"confirm", "bytes", "last", "ref", "to", "type", "repo", "branch"
                "host", "until", "from-node", "region", "app", "bucket"}
 # accepted, but not shown by describe: internal callers and an old name
 HIDDEN_OPTIONS = {"backup run": {"scheduled"},   # the systemd timer (init.sh)
+                  "cleanup": {"scheduled", "disk-full"},  # the systemd timer; the watchdog when the disk is full
                   "ssh-gateway": {"scope"},      # the forced command of a gateway key
                   "env generate": {"bytes"}}     # 0.12 name of --length
 

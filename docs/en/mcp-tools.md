@@ -69,6 +69,7 @@ Text that comes from an app, not from Nodus, is wrapped so your agent reads it a
 | `node_status` | State of a node: Docker, Traefik, apps, warnings, node rules | read-only | – | – | `status` |
 | `node_doctor` | Diagnosis with a fix per finding | read-only | – | – | `doctor` |
 | `node_metrics` | Current usage, or the history with `since` | read-only | – | – | `metrics`, `metrics history` |
+| `node_cleanup` | Delete build cache that no build has used for some days; `dry_run` only shows it | changes | – | yes | `cleanup` |
 | `apps_list` | Apps of a node with type and domains | read-only | – | – | `app ls` |
 | `app_get` | App file, actual state, history, and the plan | read-only | – | – | `app show`, `plan` |
 | `app_logs` | Container logs | read-only | – | – | `logs` |
@@ -113,6 +114,7 @@ The other parameters, per tool. Optional parameters without a default are left o
 - **`nodes_list`** — `check` boolean = `false`.
 - **`node_status`** — `node`; `containers` boolean = `false`: also lists the containers `nodectl` does not manage, the candidates for `app_adopt`.
 - **`node_doctor`** — `node`.
+- **`node_cleanup`** — `node`; `dry_run` boolean = `false`: only show the size of the cache, an estimate of what would go and the last run; `wait_seconds` integer = `150`. How long cache must be unused is the setting `build_cache_days`.
 - **`node_metrics`** — `node`; `app` string; `since` string such as `30m`, `6h` or `7d`; `points` integer = `60` (5–500, with `since`).
 
 ### Apps
@@ -151,7 +153,7 @@ The other parameters, per tool. Optional parameters without a default are left o
 ### Settings, DNS and auto-deploy
 
 - **`node_rules`** — `node`; `text` string: Markdown, at most 4000 characters; without it, the tool shows the rules.
-- **`node_settings`** — `node`; `key` one of `link_domain`, `metrics_retention_days`, `watchdog`; `value` string; `alert` string: an alert name such as `cpu_percent`, with `value` 1–100. Without `key` and `alert`, the tool shows the settings.
+- **`node_settings`** — `node`; `key` one of `link_domain`, `metrics_retention_days`, `build_cache_days`, `watchdog`; `value` string; `alert` string: an alert name such as `cpu_percent`, with `value` 1–100. Without `key` and `alert`, the tool shows the settings.
 - **`dns_settings`** — `op` one of `providers`, `show`, `add_provider`, `ttl`, `ensure`, `switch`; `node` string: the node that holds the provider access, by default `dns_node` from the configuration, else the server's own node; `provider` string and `type` one of `luadns`, `ovh`, for `add_provider`; `endpoint` one of `eu` (default), `ca`, `us`, for OVH; `domains` list of strings; `ttl` integer = `300`: for `ttl` (60–86400) and for the records `ensure` creates; `point_to` string: the node the domains should point to, for `ensure` and `switch`; `from_node` string: for `switch`, only records that point to this node; `dry_run` boolean = `false`, for `ensure`; `confirm_token` for `switch`.
 - **`app_webhook`** — `node`, `app`; `op` one of `show` (default), `enable`, `disable`, `link`, `rotate`; `poll_only` boolean = `false`; `poll_minutes` integer; `confirm_token` for `rotate`.
 - **`github_deploy`** — `node`, `app`.

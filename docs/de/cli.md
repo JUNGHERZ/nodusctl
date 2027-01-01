@@ -28,7 +28,7 @@ Deine Liste der Knoten liegt in `~/.config/nodectl/nodes.json`; `NCTL_CONFIG` ze
 - **Flags.** Ein Befehl nimmt die Flags, die sein Eintrag in `describe` nennt, als `--name wert` oder `--name=wert`. Jedes andere Flag ist `USAGE` mit Exit-Code `2`, bevor etwas läuft; der Hinweis nennt die Flags des Befehls. `--help` hinter einem Befehl zeigt seinen Eintrag und führt nichts aus.
 - **stdin.** Ist stdin kein Terminal, reicht `nodusctl` es unverändert weiter. Befehle, die Inhalte annehmen, lesen ihn dort: `app add --stdin`, `env set`, `env import`, `file put`, `rules set`, `certs import`, `backup target set --stdin`, `deploykey add`, `gatewaykey add`, `link note` und `app exec --stdin`.
 - **`--confirm`.** Ein destruktiver Befehl tut nichts ohne `--confirm <name>`. Der Name ist die App oder, was die Tabelle sagt: `backup`, `rules`, ein Anbieter, ein Schlüssel oder ein Knoten. Ohne ihn lautet die Antwort `CONFIRM_REQUIRED` mit Exit-Code `3`, und der Hinweis nennt das Flag.
-- **`--async`.** Neun lange Befehle laufen mit `--async` im Hintergrund: `deploy`, `apply`, `rollback`, `app update`, `app adopt`, `app exec`, `backup run`, `backup restore` und `doctor`. Die Antwort enthält eine Job-ID. `job wait <id>` wartet bis zu 170 Sekunden je Aufruf, `job status <id>` antwortet sofort, und Jobs bleiben 7 Tage erhalten. `--async` bei jedem anderen Befehl ist ein `USAGE`-Fehler.
+- **`--async`.** Zehn lange Befehle laufen mit `--async` im Hintergrund: `deploy`, `apply`, `rollback`, `app update`, `app adopt`, `app exec`, `backup run`, `backup restore`, `cleanup` und `doctor`. Die Antwort enthält eine Job-ID. `job wait <id>` wartet bis zu 170 Sekunden je Aufruf, `job status <id>` antwortet sofort, und Jobs bleiben 7 Tage erhalten. `--async` bei jedem anderen Befehl ist ein `USAGE`-Fehler.
 
 ```bash
 printf 'https://api.example.com' | nodusctl web-1 env set shop API_URL --public-only
@@ -98,8 +98,9 @@ Diese laufen auf deinem Rechner. Root-Schritte (`node init`, `node update`, `nod
 | `status` | Knoten, Traefik, Apps, Container, die er nicht verwaltet, Warnungen | `--containers` | nein | read |
 | `audit` | Neueste Einträge des Audit-Logs | `--last N` | nein | read |
 | `doctor` | Diagnose mit einer Lösung je Befund: Docker, Traefik, Zertifikate, DNS, Apps, `.env`, Backups, Ressourcen | `--async` | nein | read |
+| `cleanup` | Build-Cache löschen, den seit `build_cache_days` kein Build benutzt hat; Images, Container und Volumes bleiben | `--dry-run`, `--async` | nein | operate |
 | `config show` | Einstellungen des Knotens | | nein | read |
-| `config set <key> <value>` | `link_domain` (`<domain>`, `auto`, `off`), `node_domain`, `metrics_retention_days` (1–90), `watchdog` (`true`, `false`) oder `alerts.<name>` (1–100 %) setzen | | nein | operate |
+| `config set <key> <value>` | `link_domain` (`<domain>`, `auto`, `off`), `node_domain`, `metrics_retention_days` (1–90), `build_cache_days` (0–365, 0 = kein Aufräumen), `watchdog` (`true`, `false`) oder `alerts.<name>` (1–100 %) setzen | | nein | operate |
 | `certs ls` | Zertifikate mit Ablaufdatum und verbleibenden Tagen | | nein | read |
 | `certs import` | Zertifikate aus einer `acme.json` auf stdin übernehmen, etwa aus Easypanel; Traefik lädt neu | `--domains a,b` | nein | operate |
 | `helper build` | Das Helfer-Image bauen (restic, rsync, ssh, python) | | nein | operate |

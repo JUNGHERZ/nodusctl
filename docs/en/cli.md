@@ -28,7 +28,7 @@ Your list of nodes is `~/.config/nodectl/nodes.json`; `NCTL_CONFIG` points to an
 - **Flags.** A command takes the flags its entry in `describe` lists, as `--name value` or `--name=value`. Any other flag is `USAGE` with exit code `2`, before anything runs; the hint lists the command's flags. `--help` after a command shows its entry and runs nothing.
 - **stdin.** When stdin is not a terminal, `nodusctl` passes it through unchanged. Commands that take content read it there: `app add --stdin`, `env set`, `env import`, `file put`, `rules set`, `certs import`, `backup target set --stdin`, `deploykey add`, `gatewaykey add`, `link note` and `app exec --stdin`.
 - **`--confirm`.** A destructive command does nothing without `--confirm <name>`. The name is the app, or what the table says: `backup`, `rules`, a provider, a key or a node. Without it, the answer is `CONFIRM_REQUIRED` with exit code `3`, and the hint names the flag.
-- **`--async`.** Nine long commands run in the background with `--async`: `deploy`, `apply`, `rollback`, `app update`, `app adopt`, `app exec`, `backup run`, `backup restore` and `doctor`. The answer carries a job ID. `job wait <id>` waits up to 170 seconds per call, `job status <id>` answers at once, and jobs are kept for 7 days. `--async` on any other command is a `USAGE` error.
+- **`--async`.** Ten long commands run in the background with `--async`: `deploy`, `apply`, `rollback`, `app update`, `app adopt`, `app exec`, `backup run`, `backup restore`, `cleanup` and `doctor`. The answer carries a job ID. `job wait <id>` waits up to 170 seconds per call, `job status <id>` answers at once, and jobs are kept for 7 days. `--async` on any other command is a `USAGE` error.
 
 ```bash
 printf 'https://api.example.com' | nodusctl web-1 env set shop API_URL --public-only
@@ -98,8 +98,9 @@ These run on your computer. Root steps (`node init`, `node update`, `node migrat
 | `status` | Node, Traefik, apps, containers it does not manage, warnings | `--containers` | no | read |
 | `audit` | Latest entries of the audit log | `--last N` | no | read |
 | `doctor` | Diagnosis with a fix per finding: Docker, Traefik, certificates, DNS, apps, `.env`, backups, resources | `--async` | no | read |
+| `cleanup` | Delete build cache that no build has used for `build_cache_days`; images, containers and volumes stay | `--dry-run`, `--async` | no | operate |
 | `config show` | Node settings | | no | read |
-| `config set <key> <value>` | Set `link_domain` (`<domain>`, `auto`, `off`), `node_domain`, `metrics_retention_days` (1–90), `watchdog` (`true`, `false`) or `alerts.<name>` (1–100 %) | | no | operate |
+| `config set <key> <value>` | Set `link_domain` (`<domain>`, `auto`, `off`), `node_domain`, `metrics_retention_days` (1–90), `build_cache_days` (0–365, 0 = no cleanup), `watchdog` (`true`, `false`) or `alerts.<name>` (1–100 %) | | no | operate |
 | `certs ls` | Certificates with expiry date and days left | | no | read |
 | `certs import` | Import certificates from an `acme.json` on stdin, for example from Easypanel; Traefik reloads | `--domains a,b` | no | operate |
 | `helper build` | Build the helper image (restic, rsync, ssh, python) | | no | operate |

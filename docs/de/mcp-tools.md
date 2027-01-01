@@ -69,6 +69,7 @@ Text, der aus einer App kommt und nicht von Nodus, wird eingepackt, damit dein A
 | `node_status` | Zustand eines Knotens: Docker, Traefik, Apps, Warnungen, Knotenregeln | lesend | – | – | `status` |
 | `node_doctor` | Diagnose mit einer Lösung je Befund | lesend | – | – | `doctor` |
 | `node_metrics` | Aktueller Verbrauch oder mit `since` der Verlauf | lesend | – | – | `metrics`, `metrics history` |
+| `node_cleanup` | Build-Cache löschen, den seit Tagen kein Build benutzt hat; `dry_run` zeigt ihn nur | ändernd | – | ja | `cleanup` |
 | `apps_list` | Apps eines Knotens mit Typ und Domains | lesend | – | – | `app ls` |
 | `app_get` | App-Datei, Ist-Zustand, Verlauf und der Plan | lesend | – | – | `app show`, `plan` |
 | `app_logs` | Container-Logs | lesend | – | – | `logs` |
@@ -113,6 +114,7 @@ Die übrigen Parameter, je Werkzeug. Optionale Parameter ohne Standardwert falle
 - **`nodes_list`** — `check` Boolean = `false`.
 - **`node_status`** — `node`; `containers` Boolean = `false`: nennt auch die Container, die `nodectl` nicht verwaltet, die Kandidaten für `app_adopt`.
 - **`node_doctor`** — `node`.
+- **`node_cleanup`** — `node`; `dry_run` Boolean = `false`: zeigt nur die Größe des Cache, eine Schätzung, was wegfiele, und den letzten Lauf; `wait_seconds` Integer = `150`. Wie lange Cache unbenutzt sein muss, sagt die Einstellung `build_cache_days`.
 - **`node_metrics`** — `node`; `app` String; `since` String wie `30m`, `6h` oder `7d`; `points` Integer = `60` (5–500, mit `since`).
 
 ### Apps
@@ -151,7 +153,7 @@ Die übrigen Parameter, je Werkzeug. Optionale Parameter ohne Standardwert falle
 ### Einstellungen, DNS und Auto-Deploy
 
 - **`node_rules`** — `node`; `text` String: Markdown, höchstens 4000 Zeichen; ohne ihn zeigt das Werkzeug die Regeln.
-- **`node_settings`** — `node`; `key` eins von `link_domain`, `metrics_retention_days`, `watchdog`; `value` String; `alert` String: ein Alarmname wie `cpu_percent`, mit `value` 1–100. Ohne `key` und `alert` zeigt das Werkzeug die Einstellungen.
+- **`node_settings`** — `node`; `key` eins von `link_domain`, `metrics_retention_days`, `build_cache_days`, `watchdog`; `value` String; `alert` String: ein Alarmname wie `cpu_percent`, mit `value` 1–100. Ohne `key` und `alert` zeigt das Werkzeug die Einstellungen.
 - **`dns_settings`** — `op` eins von `providers`, `show`, `add_provider`, `ttl`, `ensure`, `switch`; `node` String: der Knoten mit dem Zugang zum Anbieter, standardmäßig `dns_node` aus der Konfiguration, sonst der eigene Knoten des Servers; `provider` String und `type` eins von `luadns`, `ovh`, für `add_provider`; `endpoint` eins von `eu` (Standard), `ca`, `us`, für OVH; `domains` Liste von Strings; `ttl` Integer = `300`: für `ttl` (60–86400) und für die Einträge, die `ensure` anlegt; `point_to` String: der Knoten, auf den die Domains zeigen sollen, für `ensure` und `switch`; `from_node` String: bei `switch` nur Einträge, die auf diesen Knoten zeigen; `dry_run` Boolean = `false`, für `ensure`; `confirm_token` für `switch`.
 - **`app_webhook`** — `node`, `app`; `op` eins von `show` (Standard), `enable`, `disable`, `link`, `rotate`; `poll_only` Boolean = `false`; `poll_minutes` Integer; `confirm_token` für `rotate`.
 - **`github_deploy`** — `node`, `app`.

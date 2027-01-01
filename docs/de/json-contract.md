@@ -57,7 +57,7 @@ Auf der Kommandozeile braucht ein destruktiver Befehl `--confirm <name>`: die Ap
 
 ## Jobs
 
-Mit `--async` starten neun lange Befehle im Hintergrund (`deploy`, `apply`, `rollback`, `app update`, `app adopt`, `app exec`, `backup run`, `backup restore`, `doctor`) und antworten sofort:
+Mit `--async` starten zehn lange Befehle im Hintergrund (`deploy`, `apply`, `rollback`, `app update`, `app adopt`, `app exec`, `backup run`, `backup restore`, `cleanup`, `doctor`) und antworten sofort:
 
 ```json
 {"ok": true, "command": "job.started", "node": "web-1",
@@ -123,7 +123,7 @@ Von Hand rufst du sie nicht auf: `nodusctl app move`, `nodusctl <knoten> backup 
 |---|---|---|
 | `USAGE` | Der Aufruf ist falsch: unbekannter Befehl oder unbekanntes Flag, fehlendes oder ungültiges Argument, ein Wert für einen Schalter, `--async`, wo es nicht geht. Es ist nichts gelaufen. Exit-Code `2`. | `hint` und `describe` lesen, dann den Aufruf korrigieren. |
 | `NOT_FOUND` | Etwas, das der Aufruf nennt, gibt es nicht: eine App, einen Knoten, Job, Snapshot, `.env`-Schlüssel, eine Datei, ein Volume, einen Port, Container oder DNS-Anbieter. | Den Namen prüfen: `app ls`, `nodusctl node ls`, `job ls`, `backup ls`. |
-| `CONFLICT` | Der Aufruf passt nicht zum aktuellen Zustand: Die App-Datei ist ungültig, der Name existiert, ein anderer Schritt für diese App läuft, ein Port überschneidet sich, ein anderer Wert oder ein anderes Ziel ist schon gesetzt, oder der Schritt passt nicht zur App, etwa `rollback` bei einer Compose-App. | `message` und `hint` lesen. Warten, wenn ein anderer Schritt läuft; `--force` nur, wo `hint` es anbietet, und erst nach Rückfrage. |
+| `CONFLICT` | Der Aufruf passt nicht zum aktuellen Zustand: Die App-Datei ist ungültig, der Name existiert, ein anderer Schritt für diese App läuft, `cleanup` trifft auf einen laufenden Deploy oder Build, ein Port überschneidet sich, ein anderer Wert oder ein anderes Ziel ist schon gesetzt, oder der Schritt passt nicht zur App, etwa `rollback` bei einer Compose-App. | `message` und `hint` lesen. Warten, wenn ein anderer Schritt läuft; `--force` nur, wo `hint` es anbietet, und erst nach Rückfrage. |
 | `CONFIRM_REQUIRED` | Ein destruktiver Schritt ohne seine Bestätigung. Exit-Code `3`. | Den Menschen fragen, dann mit dem Flag aus `hint` wiederholen, etwa `--confirm shop`. |
 | `FORBIDDEN` | Ein Gateway-Schlüssel darf den Befehl nicht ausführen (sein Scope, ein Shell-Befehl, `guide --install`), `firewall sync` läuft ohne root, oder `nodectl_read` bekam einen Befehl, der etwas ändert. Exit-Code `2`. | Nicht umgehen. Mit `nodusctl` und deinem eigenen Schlüssel ausführen oder einen Schlüssel mit anderem Scope nehmen. |
 | `INVALID_KEY` | Ein `.env`-Schlüssel mit anderen Zeichen als Buchstaben, Ziffern und `_` oder mit einer Ziffer am Anfang. | Den Schlüssel umbenennen. |

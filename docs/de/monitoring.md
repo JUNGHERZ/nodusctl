@@ -28,7 +28,7 @@ nodusctl all status
 nodusctl web-1 doctor
 ```
 
-`doctor` prüft Docker und seinen Platzbedarf, Traefik und Let's Encrypt, die Absender-Freigaben der Firewall, Einmal-Links, die Ressourcen, jede App (Konfiguration, Container, Route, `.env`, DNS-Eintrag, noch nicht angewendete Änderungen), Zertifikate, die in den nächsten 14 Tagen ablaufen, Backups, den Watchdog und verwaiste Volumes. Es ändert nichts. Jeder Befund hat `check`, `status` (`fail`, `warn` oder `ok`), `message` und, wo es einen gibt, einen `fix`; Fehler stehen vorn. Gekürzt:
+`doctor` prüft Docker, seinen Platzbedarf und das letzte Aufräumen des Build-Cache, Traefik und Let's Encrypt, die Absender-Freigaben der Firewall, Einmal-Links, die Ressourcen, jede App (Konfiguration, Container, Route, `.env`, DNS-Eintrag, noch nicht angewendete Änderungen), Zertifikate, die in den nächsten 14 Tagen ablaufen, Backups, den Watchdog und verwaiste Volumes. Es ändert nichts. Jeder Befund hat `check`, `status` (`fail`, `warn` oder `ok`), `message` und, wo es einen gibt, einen `fix`; Fehler stehen vorn. Gekürzt:
 
 ```json
 {"ok": true, "command": "doctor", "node": "web-1", "data": {
@@ -89,7 +89,28 @@ Der Timer `nodectl-watchdog.timer` startet den Watchdog alle 2 Minuten, das erst
 3. startet Container neu, die in zwei Läufen hintereinander `unhealthy` sind, also nach etwa 4 Minuten; dafür braucht es einen Health-Check im Image oder in der App-Datei;
 4. gibt nach 3 Eingriffen bei einer App innerhalb einer Stunde auf (`WATCHDOG_GAVE_UP` in `status` und `doctor`) und versucht es eine Stunde später wieder.
 
-Einen abgestürzten Container startet Docker selbst neu (Neustart-Regel standardmäßig `unless-stopped`). Der Watchdog lässt bewusst gestoppte Apps (`app stop`), Proxys, Umleitungen und Apps mit `[watchdog] enabled = false` in Ruhe. `nodusctl web-1 config set watchdog false` schaltet diese Prüfungen für einen Knoten ab; derselbe Timer erledigt weiter das Auto-Deploy (Webhook-Jobs, Nachschauen) und beendet die Weiterleitung nach einem Umzug.
+Einen abgestürzten Container startet Docker selbst neu (Neustart-Regel standardmäßig `unless-stopped`). Der Watchdog lässt bewusst gestoppte Apps (`app stop`), Proxys, Umleitungen und Apps mit `[watchdog] enabled = false` in Ruhe. `nodusctl web-1 config set watchdog false` schaltet diese Prüfungen für einen Knoten ab; derselbe Timer erledigt weiter das Auto-Deploy (Webhook-Jobs, Nachschauen), beendet die Weiterleitung nach einem Umzug und räumt auf, wenn eine Platte voll ist (siehe unten).
+
+## Build-Cache
+
+Jeder Build hinterlässt Schichten, die Docker für den nächsten aufhebt. Bei vielen Rebuilds, etwa durch einen Coding-Agenten, wächst dieser Cache auf viele Gigabyte. Deshalb führt der Timer `nodectl-cleanup.timer` jede Nacht `cleanup` aus, zwei Stunden vor dem Backup, und löscht den Build-Cache, den seit 7 Tagen kein Build benutzt hat.
+
+```bash
+nodusctl web-1 cleanup --dry-run
+nodusctl web-1 cleanup
+nodusctl web-1 config set build_cache_days 3
+```
+
+- **Was bleibt.** Images, Container und Volumes. `rollback` funktioniert weiter; `[deploy] keep_images` begrenzt die Images einer App. Nur der nächste Build von etwas, das eine Weile nicht gebaut wurde, dauert länger.
+- **Vorschau.** `--dry-run` löscht nichts. Es zeigt die Größe des Cache (`cache_bytes`) und eine Schätzung, was wegfiele (`freeable_bytes_estimate`), denn Docker hat für eine Zeitgrenze keine genaue Vorschau.
+- **Antwort.** `cache_before_bytes` und `cache_after_bytes` sind der Cache ohne die Schichten, die Images nutzen, und `freed_bytes` ist der gewonnene Plattenplatz.
+- **Deploys gehen vor.** Solange ein Deploy, ein Backup, ein anderer Schritt einer App oder irgendein Docker-Build läuft, wartet der Timer bis zu 30 Minuten und lässt die Nacht dann aus. Von Hand lautet die Antwort `CONFLICT`; mit `--async` wartet der Job.
+- **Volle Platte.** Liegt eine Platte, die Docker nutzt, über `alerts.disk_percent`, startet der Timer des Watchdogs ein Aufräumen von allem, was 24 Stunden unbenutzt ist, höchstens einmal am Tag.
+- **Einstellung.** `build_cache_days` nimmt 0 bis 365 Tage; 0 schaltet all das ab.
+
+Das Audit-Log hat für jeden Lauf einen Eintrag mit Auslöser (`timer`, `manual` oder `disk_full`), gewonnenem Platz und einem Fehler, falls es einen gab. `doctor` zeigt den letzten Lauf und warnt, wenn er fehlschlug oder der letzte erfolgreiche mehr als 3 Tage her ist. Über MCP: `node_cleanup` und `node_settings`.
+
+Nimm auf einem Knoten nicht `docker system prune` oder `docker image prune -a`: Sie löschen auch die Images, die `rollback` braucht.
 
 ## Updates
 

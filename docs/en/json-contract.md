@@ -57,7 +57,7 @@ Through MCP, most destructive tools first return a preview with `needs_confirmat
 
 ## Jobs
 
-With `--async`, nine long commands start in the background (`deploy`, `apply`, `rollback`, `app update`, `app adopt`, `app exec`, `backup run`, `backup restore`, `doctor`) and answer at once:
+With `--async`, ten long commands start in the background (`deploy`, `apply`, `rollback`, `app update`, `app adopt`, `app exec`, `backup run`, `backup restore`, `cleanup`, `doctor`) and answer at once:
 
 ```json
 {"ok": true, "command": "job.started", "node": "web-1",
@@ -123,7 +123,7 @@ You don't call them by hand: `nodusctl app move`, `nodusctl <node> backup restor
 |---|---|---|
 | `USAGE` | The call is wrong: unknown command or flag, missing or invalid argument, a value for a switch, `--async` where it doesn't work. Nothing has run. Exit code `2`. | Read `hint` and `describe`, then fix the call. |
 | `NOT_FOUND` | Something named in the call doesn't exist: an app, node, job, snapshot, `.env` key, file, volume, port, container or DNS provider. | Check the name: `app ls`, `nodusctl node ls`, `job ls`, `backup ls`. |
-| `CONFLICT` | The call clashes with the current state: the app file is invalid, the name exists, another step for this app is running, a port overlaps, a different value or target is already set, or the step doesn't fit the app, such as `rollback` for a Compose app. | Read `message` and `hint`. Wait when another step runs; use `--force` only where `hint` offers it, after asking. |
+| `CONFLICT` | The call clashes with the current state: the app file is invalid, the name exists, another step for this app is running, `cleanup` meets a running deploy or build, a port overlaps, a different value or target is already set, or the step doesn't fit the app, such as `rollback` for a Compose app. | Read `message` and `hint`. Wait when another step runs; use `--force` only where `hint` offers it, after asking. |
 | `CONFIRM_REQUIRED` | A destructive step without its confirmation. Exit code `3`. | Ask the person, then repeat with the flag from `hint`, such as `--confirm shop`. |
 | `FORBIDDEN` | A gateway key may not run the command (its scope, a shell command, `guide --install`), `firewall sync` runs without root, or `nodectl_read` got a command that changes something. Exit code `2`. | Don't work around it. Run it with `nodusctl` and your own key, or use a key with another scope. |
 | `INVALID_KEY` | An `.env` key with characters other than letters, digits and `_`, or with a digit first. | Rename the key. |

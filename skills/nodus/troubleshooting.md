@@ -49,6 +49,11 @@ doesn't start at all: `--oneoff`. Codes: `NONZERO_EXIT` (the command itself fail
 - **Traefik finds no containers (Docker 29+):** Traefik is older than v3.6 → run `init` again (it updates Traefik).
 - **`app.<app>.route` fail:** Traefik can't reach a service on the host – the service is off or ufw blocks
   edge → host. `fix` contains the ufw rule (as root).
+- **Disk filling up (`DISK_HIGH`, `DISK_LOW`), often after many rebuilds:** `cleanup --dry-run`, then `cleanup` (MCP:
+  `node_cleanup`). It deletes only build cache that no build has used for `build_cache_days` (default 7); each node does
+  this every night, and once a day with 24 hours when the disk is above `alerts.disk_percent`. Still tight: a lower
+  `build_cache_days`, a lower `[deploy] keep_images`, or large volumes (`metrics --volumes`). Never `docker system prune`
+  or `docker image prune -a`: `rollback` needs the older images.
 - **Crash loop:** `status` shows restarts, the watchdog gives up after 3 restarts per hour (`WATCHDOG_GAVE_UP`) →
   look for the cause in `logs`, don't keep restarting.
 - **After an adoption a port works only over IPv4:** fixed since v0.6 (ports without `host_ip` bind IPv4 and IPv6);

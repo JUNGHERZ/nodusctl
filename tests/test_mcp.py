@@ -47,9 +47,12 @@ class Listing(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.m = server()
 
-    async def test_tools_unchanged(self):
+    NEW = {"node_cleanup"}  # added since nodectl 0.12; none of its tools may be dropped or renamed
+
+    async def test_tools_kept(self):
         tools = await self.m.mcp.list_tools()
-        self.assertEqual(sorted(t.name for t in tools), contract()["mcp_tools"])
+        self.assertEqual(sorted({t.name for t in tools} - self.NEW), contract()["mcp_tools"])
+        self.assertLessEqual(self.NEW, {t.name for t in tools})
         for t in tools:
             with self.subTest(tool=t.name):
                 self.assertTrue(t.description and t.description.strip())
@@ -289,6 +292,26 @@ class RemoveInTwoSteps(unittest.IsolatedAsyncioTestCase):
 
 
 @unittest.skipUnless(HAVE_MCP, "Python package mcp is not installed")
+class Cleanup(unittest.IsolatedAsyncioTestCase):
+    async def test_preview_run_and_setting(self):
+        m, calls = server(), []
+
+        async def nodectl(node, args, stdin=None, timeout=180):
+            calls.append(("call", args))
+            return {"ok": True, "data": {}}
+
+        async def run_job(node, args, wait_seconds):
+            calls.append(("job", args))
+            return {"ok": True, "data": {"state": "done"}}
+
+        with mock.patch.object(m, "nodectl", nodectl), mock.patch.object(m, "run_job", run_job):
+            await m.node_cleanup("a", dry_run=True)
+            await m.node_cleanup("a")
+            await m.node_settings("a", key="build_cache_days", value="0")
+        self.assertEqual(calls, [("call", ["cleanup", "--dry-run"]), ("job", ["cleanup"]),
+                                 ("call", ["config", "set", "build_cache_days", "0"])])
+
+
 class CommandLine(unittest.TestCase):
     def test_wrong_call_is_usage_as_json(self):
         m = server()

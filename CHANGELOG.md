@@ -4,6 +4,14 @@ All notable changes to Nodus are documented in this file. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- **Build cache cleanup:** every node now deletes the Docker build cache that no build has used for 7 days, every night, two hours before the backup. Many rebuilds, by coding agents for example, had filled disks with it. Images, containers and volumes stay, so `rollback` keeps working. `nodectl cleanup` runs it by hand, `--dry-run` shows the size of the cache and an estimate first, and it waits for running deploys and builds. When a disk Docker uses is above `alerts.disk_percent`, one cleanup of everything unused for 24 hours runs, at most once a day. The node setting `build_cache_days` changes the limit; 0 turns it off. Over MCP: `node_cleanup` and `node_settings`. Existing nodes get the timer with `nodusctl node update <node>`.
+
+### Changed
+
+- `doctor` shows the last build cache cleanup and no longer suggests `docker image prune -a`, which also deletes the images `rollback` needs. Space in images and in the build cache are separate findings.
+
 ## [1.0.0] – 2026-12-20
 
 The first public release. Nodus runs Docker apps on Ubuntu servers for AI agents and the people they work for: one program on each node, a client on your computer, an MCP server and a skill. There is no panel: your agent is the interface, and secrets never pass through it.

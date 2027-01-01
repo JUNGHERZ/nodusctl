@@ -202,10 +202,10 @@ paths against fixed patterns. A trailing newline is rejected.
 
 Flags are checked before anything runs: a command takes the flags its `COMMANDS_TABLE` entry shows (plus `--async` for
 the commands in `ASYNC_COMMANDS` and a few in `HIDDEN_OPTIONS`: `backup run --scheduled` of the systemd timer,
-`ssh-gateway --scope` of a gateway key's forced command, `env generate --bytes` as the 0.12 name of `--length`). Any other
-flag, or a value for a switch (`--force=no`), is `USAGE`; nothing after `--` is checked (`app exec`). `--help` shows the
-command's entry from `describe` and runs nothing. nodusctl checks its own commands the same way (`OWN_OPTIONS`), and so
-does `migrate-easypanel`. Tests in `tests/test_contract.py` compare the flags the code reads, and the flags nodusctl, the
+`cleanup --scheduled` and `--disk-full` of the timer and the watchdog, `ssh-gateway --scope` of a gateway key's forced
+command, `env generate --bytes` as the 0.12 name of `--length`). Any other flag, or a value for a switch (`--force=no`),
+is `USAGE`; nothing after `--` is checked (`app exec`). `--help` shows the command's entry from `describe` and runs
+nothing. nodusctl checks its own commands the same way (`OWN_OPTIONS`), and so does `migrate-easypanel`. Tests in `tests/test_contract.py` compare the flags the code reads, and the flags nodusctl, the
 MCP server and init.sh pass, with what each command takes.
 
 ## 6. Secrets (.env)
@@ -264,12 +264,12 @@ Fingerprint = `sha256:` + the first 12 hex characters. Every change sets `restar
 | Certificates | `certs ls`, `certs import` (stdin) | ✅ |
 | Move | `nodusctl app move <app> --from <a> --to <b> [--force] [--keep-source-running] [--no-presync] [--no-dns] [--dns-wait 300] [--handoff 30]`, `app handoff`; internal `app sync-plan / -send / -recv / -start / -abort`, `app export --stream`, `app import --stream` | ✅ |
 | DNS | `dns provider add / ls / rm`, `dns show / switch / ensure / ttl`, `ips`, `nodusctl dns-node`, `nodusctl dns-ensure` | ✅ |
-| Diagnosis | `doctor`, `watchdog` (timer) | ✅ |
+| Diagnosis | `doctor`, `watchdog` (timer), `cleanup [--dry-run]` (timer) | ✅ |
 | Gateway | `gatewaykey add <name> --scope read\|operate\|full [--from …] / ls / rm`; internal `ssh-gateway` | ✅ |
 | Rename | `app rename <old> <new> --confirm <old>` (volumes reused via `docker_name`, alias `nc-<old>`, rollback on error) | ✅ |
 | Container | `app exec <app> --confirm <app> [--service] [--user] [--workdir] [--oneoff] [--timeout] [--stdin] [--async] -- <command>` | ✅ |
 | Notices | `rules show / set / clear`, `guide [topic] [--install DIR]`, internal `notice`; `nodusctl node update <node> [--ssh-banner\|--no-ssh-banner]` | ✅ |
-| Jobs | `--async` for `deploy, apply, rollback, backup run/restore, app adopt, app update, app exec, doctor` → `job status / wait / ls`; root steps: `nodusctl node init/migrate … --async` → `nodusctl node job <node> <id>` | ✅ |
+| Jobs | `--async` for `deploy, apply, rollback, backup run/restore, app adopt, app update, app exec, cleanup, doctor` → `job status / wait / ls`; root steps: `nodusctl node init/migrate … --async` → `nodusctl node job <node> <id>` | ✅ |
 | MCP | `nodusctl mcp [setup / check / url / version / serve --http]` (section 14) | ✅ |
 
 `plan` changes nothing and shows `actions` (build/create/recreate), `changes` (field by field) and warnings
@@ -530,7 +530,7 @@ app file on the node (`public` never from the repo). `env ls` shows public value
 rejects secrets (`SECRET_IN_CHAT`). `link note`: a one-time link for a text (for example a monitoring URL).
 
 **`doctor`** checks Docker, Traefik (running, file provider, resolver since the last start), ACME errors per domain,
-the network `edge`, resource warnings, Docker space that can be freed, the state of each app (with the last log lines),
+the network `edge`, resource warnings, the last build cache cleanup, Docker space that can be freed, the state of each app (with the last log lines),
 config warnings, missing `.env` keys, pending changes, DNS, proxy targets, certificate lifetime, backups, the watchdog,
 orphaned volumes, old adopt containers – each with a `fix`.
 
@@ -538,7 +538,24 @@ orphaned volumes, old adopt containers – each with a `fix`.
 restarts containers that are *unhealthy* in two runs in a row. At most 3 interventions per app and hour,
 then `WATCHDOG_GAVE_UP` (in `status`/`doctor`), a new attempt after an hour. Apps stopped on purpose
 (`app stop`, `app move`) stay untouched. Switch it off: `config set watchdog false` or `[watchdog] enabled = false`.
-The same timer also runs auto-deploy (section 16) and ends expired handoff routes.
+The same timer also runs auto-deploy (section 16), ends expired handoff routes and starts the cleanup on a full disk.
+
+**`cleanup`** (timer `nodectl-cleanup.timer`, daily, two hours before the backup; `init.sh` and `node update` install it)
+deletes the build cache that no build has used for `build_cache_days` (`config set`, 0–365, default 7, 0 = off). It runs
+`docker builder prune --force --filter until=<days × 24>h` and nothing else: never images, containers or volumes, never
+`docker system prune`, no restart or configuration of the Docker daemon. `until` counts from the last use, and layers that
+an image uses stay (tested with Docker 28.5 on overlay2 and 29.10 with the containerd image store).
+- It waits while an app operation (lock of the app) or any build (`InUse` in the Engine API) is running: the timer and jobs
+  up to 30 min, then `skipped`; by hand without `--async` it is `CONFLICT`. A deploy that starts meanwhile is not held up;
+  BuildKit protects what a running build uses.
+- Result: `cache_before_bytes`, `cache_after_bytes` (without layers that images use; Docker 29 counts them in), and
+  `freed_bytes`, measured on the file systems of Docker's root directory and `/var/lib/containerd`.
+- `--dry-run`: `cache_bytes` and `freeable_bytes_estimate`. Docker has no preview for `until`, so nodectl works it out from
+  the records: unused for so long, not in use, not shared with an image, and nothing newer builds on it.
+- Full disk: when one of these file systems is at or above `alerts.disk_percent`, the watchdog starts one run with 24 h as a
+  job, at most once in 24 hours (a run that had to be skipped does not count). Off with `build_cache_days = 0`.
+- Audit entry per run: `trigger` (`timer`, `manual`, `disk_full`), `unused_for`, bytes, `error` or `skipped`. The last run is
+  in `state/_cleanup.json`; `doctor` shows it (`docker.cleanup`) and warns when it failed or the last success is over 3 days old.
 
 **Host routes behind ufw:** ufw blocks connections from containers to the host. For host-network apps with a domain
 and proxy apps that point to `host.docker.internal`, `doctor` checks the route from inside the Traefik container
@@ -565,8 +582,8 @@ characters), checks the command against the scope and logs it as `gateway:<name>
 `guide --install`. Note: `operate` can define apps with any mounts (≈ membership in the docker group) – scopes are
 guard rails, not a sandbox.
 
-**Tools:** `nodes_list`, `node_status`, `node_doctor`, `node_metrics`, `node_rules`, `node_settings`, `apps_list`,
-`app_get`, `app_logs`, `app_define`, `app_run`, `app_remove`, `app_rename`, `app_adopt`, `app_move`, `app_files`,
+**Tools:** `nodes_list`, `node_status`, `node_doctor`, `node_metrics`, `node_cleanup`, `node_rules`, `node_settings`,
+`apps_list`, `app_get`, `app_logs`, `app_define`, `app_run`, `app_remove`, `app_rename`, `app_adopt`, `app_move`, `app_files`,
 `app_env`, `app_exec`, `app_webhook`, `app_repo_approve`, `backups`, `backup_target`, `dns_settings`, `job_get`,
 `updates_check`, `github_deploy`, `nodectl_read`. `app_exec` needs a confirmation per command; with `grant_minutes`
 (max. 60) the human approves further commands for the same app. Annotations (`readOnlyHint`, `destructiveHint`, …) per
@@ -704,6 +721,9 @@ release.
 - A volume with `backup = false` does not move with its app.
 - `config set watchdog false` also stops the watchdog from starting Traefik again.
 - `dns switch` leaves an AAAA record in place when its address is not in `--from-ip`.
+
+- `[deploy] keep_images` covers only `dockerfile` apps. A Compose app that builds its own images leaves the old ones behind
+  as nameless images on overlay2 (Docker 28: three after four deploys); the containerd image store of Docker 29 drops them.
 
 Small findings from the end-to-end test of 1.0.0 (`tests/smoke/e2e-checklist.md`):
 
