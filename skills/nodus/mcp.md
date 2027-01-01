@@ -84,7 +84,7 @@ with a forced command: only `nodectl …`, no shell, no env, no port forwarding,
 | `app_exec` | `app exec` – preview + `confirm_token`, optional `grant_minutes` (max. 60) for more commands in the same app |
 | `app_rename` | `app rename` – preview + `confirm_token` |
 | `node_rules` | `rules show` / `rules set` |
-| `node_settings` | `config show` / `config set` (`link_domain`, `metrics_retention_days`, `build_cache_days`, `watchdog`, `alerts.<name>`) |
+| `node_settings` | `config show` / `config set` (`link_domain`, `metrics_retention_days`, `build_cache_days`, `request_timeout` – with `confirm_token`, `watchdog`, `alerts.<name>`) |
 | `node_cleanup` | `cleanup` (as a job); `dry_run=true` = `cleanup --dry-run` |
 | `app_webhook` | `hook show/enable/disable/link/rotate` (rotate with `confirm_token`) |
 | `app_repo_approve` | `app approve` – preview + `confirm_token`, starts the deploy |

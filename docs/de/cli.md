@@ -100,7 +100,7 @@ Diese laufen auf deinem Rechner. Root-Schritte (`node init`, `node update`, `nod
 | `doctor` | Diagnose mit einer Lösung je Befund: Docker, Traefik, Zertifikate, DNS, Apps, `.env`, Backups, Ressourcen | `--async` | nein | read |
 | `cleanup` | Build-Cache löschen, den seit `build_cache_days` kein Build benutzt hat; Images, Container und Volumes bleiben | `--dry-run`, `--async` | nein | operate |
 | `config show` | Einstellungen des Knotens | | nein | read |
-| `config set <key> <value>` | `link_domain` (`<domain>`, `auto`, `off`), `node_domain`, `metrics_retention_days` (1–90), `build_cache_days` (0–365, 0 = kein Aufräumen), `watchdog` (`true`, `false`) oder `alerts.<name>` (1–100 %) setzen | | nein | operate |
+| `config set <key> <value>` | `link_domain` (`<domain>`, `auto`, `off`), `node_domain`, `metrics_retention_days` (1–90), `build_cache_days` (0–365, 0 = kein Aufräumen), `request_timeout` (10–3600 Sekunden; legt Traefik neu an), `watchdog` (`true`, `false`) oder `alerts.<name>` (1–100 %) setzen | `--confirm traefik` für `request_timeout` | nein | operate |
 | `certs ls` | Zertifikate mit Ablaufdatum und verbleibenden Tagen | | nein | read |
 | `certs import` | Zertifikate aus einer `acme.json` auf stdin übernehmen, etwa aus Easypanel; Traefik lädt neu | `--domains a,b` | nein | operate |
 | `helper build` | Das Helfer-Image bauen (restic, rsync, ssh, python) | | nein | operate |

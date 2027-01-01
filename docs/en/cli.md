@@ -100,7 +100,7 @@ These run on your computer. Root steps (`node init`, `node update`, `node migrat
 | `doctor` | Diagnosis with a fix per finding: Docker, Traefik, certificates, DNS, apps, `.env`, backups, resources | `--async` | no | read |
 | `cleanup` | Delete build cache that no build has used for `build_cache_days`; images, containers and volumes stay | `--dry-run`, `--async` | no | operate |
 | `config show` | Node settings | | no | read |
-| `config set <key> <value>` | Set `link_domain` (`<domain>`, `auto`, `off`), `node_domain`, `metrics_retention_days` (1–90), `build_cache_days` (0–365, 0 = no cleanup), `watchdog` (`true`, `false`) or `alerts.<name>` (1–100 %) | | no | operate |
+| `config set <key> <value>` | Set `link_domain` (`<domain>`, `auto`, `off`), `node_domain`, `metrics_retention_days` (1–90), `build_cache_days` (0–365, 0 = no cleanup), `request_timeout` (10–3600 seconds; re-creates Traefik), `watchdog` (`true`, `false`) or `alerts.<name>` (1–100 %) | `--confirm traefik` for `request_timeout` | no | operate |
 | `certs ls` | Certificates with expiry date and days left | | no | read |
 | `certs import` | Import certificates from an `acme.json` on stdin, for example from Easypanel; Traefik reloads | `--domains a,b` | no | operate |
 | `helper build` | Build the helper image (restic, rsync, ssh, python) | | no | operate |

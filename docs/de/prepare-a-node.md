@@ -63,8 +63,8 @@ nodusctl node job web-1 20261220-101500-3f9a1c
 | SSH-Härtung | keine Passwörter, root nur mit Schlüssel (`/etc/ssh/sshd_config.d/10-nodectl.conf`) |
 | Firewall | ufw mit den SSH-Ports des laufenden sshd, 80, 443 und jedem `--allow-port` |
 | Automatische Updates | Sicherheitsupdates jeden Tag mit unattended-upgrades |
-| Traefik | Traefik v3.6 auf den Ports 80 und 443 im Docker-Netz `edge`, HTTP umgeleitet auf HTTPS, Zertifikate von Let's Encrypt |
-| Timer | Backup jeden Tag um 03:15 (inaktiv, bis du ein Ziel setzt), Metriken alle 5 Minuten mit 7 Tagen Verlauf, Watchdog alle 2 Minuten |
+| Traefik | Traefik v3.6 auf den Ports 80 und 443 im Docker-Netz `edge`, HTTP umgeleitet auf HTTPS, Zertifikate von Let's Encrypt, 10 Minuten, bis eine Anfrage angekommen sein muss ([lange Uploads](domains-ssl-redirects.md#lange-uploads)) |
+| Timer | Backup jeden Tag um 03:15 (inaktiv, bis du ein Ziel setzt), Aufräumen von ungenutztem [Build-Cache](monitoring.md#build-cache) zwei Stunden vorher, Metriken alle 5 Minuten mit 7 Tagen Verlauf, Watchdog alle 2 Minuten |
 | Helfer | ein Image für Backups und Einmal-Links; die systemd-Units `nodectl-hooks` für Webhooks und `nodectl-firewall` für Absender-Freigaben |
 | Anleitung und Hinweise | die Anleitung in `/opt/nodectl/skill` (`nodectl guide [topic]`), dazu `/AGENTS.md`, eine Login-Meldung und ein SSH-Banner, die Agenten auf dem Server sagen, dass sie `nodectl` verwenden sollen |
 | Link-Domain | der Name des Knotens, wenn sein DNS auf den Server zeigt |
@@ -151,7 +151,7 @@ nodusctl node update web-1
 nodusctl all version
 ```
 
-`node update` läuft als root. Es installiert das neue `nodectl` und behält das vorige als `/usr/local/bin/nodectl.prev`, erneuert die Anleitung, die Hinweise und die systemd-Units für Webhooks und Absender-Freigaben und prüft die Link-Domain. Docker, Traefik, ufw und deine Apps fasst es nicht an. Das SSH-Banner bleibt, wie es ist, außer du gibst `--ssh-banner` oder `--no-ssh-banner` mit. Knoten, die mit nodectl 0.12 eingerichtet wurden, aktualisierst du genauso. Über MCP zeigt `nodes_list` mit `check=true` die Version jedes Knotens.
+`node update` läuft als root. Es installiert das neue `nodectl` und behält das vorige als `/usr/local/bin/nodectl.prev`, erneuert die Anleitung, die Hinweise und die systemd-Units für Webhooks, Absender-Freigaben und das Aufräumen des Build-Cache und prüft die Link-Domain. Docker, Traefik, ufw und deine Apps fasst es nicht an. Das SSH-Banner bleibt, wie es ist, außer du gibst `--ssh-banner` oder `--no-ssh-banner` mit. Knoten, die mit nodectl 0.12 eingerichtet wurden, aktualisierst du genauso. Über MCP zeigt `nodes_list` mit `check=true` die Version jedes Knotens.
 
 ## Gateway-Schlüssel
 

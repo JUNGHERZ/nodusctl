@@ -63,8 +63,8 @@ nodusctl node job web-1 20261220-101500-3f9a1c
 | SSH hardening | no passwords, root only with a key (`/etc/ssh/sshd_config.d/10-nodectl.conf`) |
 | Firewall | ufw with the SSH ports of the running sshd, 80, 443 and every `--allow-port` |
 | Automatic updates | security updates every day with unattended-upgrades |
-| Traefik | Traefik v3.6 on ports 80 and 443 in the Docker network `edge`, HTTP redirected to HTTPS, certificates from Let's Encrypt |
-| Timers | backup every day at 03:15 (inactive until you set a target), metrics every 5 minutes with 7 days of history, watchdog every 2 minutes |
+| Traefik | Traefik v3.6 on ports 80 and 443 in the Docker network `edge`, HTTP redirected to HTTPS, certificates from Let's Encrypt, 10 minutes for a request to arrive ([long uploads](domains-ssl-redirects.md#long-uploads)) |
+| Timers | backup every day at 03:15 (inactive until you set a target), cleanup of unused [build cache](monitoring.md#build-cache) two hours earlier, metrics every 5 minutes with 7 days of history, watchdog every 2 minutes |
 | Helpers | an image for backups and one-time links; the systemd units `nodectl-hooks` for webhooks and `nodectl-firewall` for sender allowlists |
 | Guide and notices | the guide in `/opt/nodectl/skill` (`nodectl guide [topic]`), plus `/AGENTS.md`, a login message and an SSH banner that tell agents on the server to use `nodectl` |
 | Link domain | the node's name, if its DNS points to the server |
@@ -151,7 +151,7 @@ nodusctl node update web-1
 nodusctl all version
 ```
 
-`node update` runs as root. It installs the new `nodectl` and keeps the previous one as `/usr/local/bin/nodectl.prev`, renews the guide, the notices and the systemd units for webhooks and sender allowlists, and checks the link domain. It does not touch Docker, Traefik, ufw or your apps. The SSH banner stays as it is unless you add `--ssh-banner` or `--no-ssh-banner`. Nodes set up with nodectl 0.12 are updated the same way. Over MCP, `nodes_list` with `check=true` shows the version of every node.
+`node update` runs as root. It installs the new `nodectl` and keeps the previous one as `/usr/local/bin/nodectl.prev`, renews the guide, the notices and the systemd units for webhooks, sender allowlists and the build cache cleanup, and checks the link domain. It does not touch Docker, Traefik, ufw or your apps. The SSH banner stays as it is unless you add `--ssh-banner` or `--no-ssh-banner`. Nodes set up with nodectl 0.12 are updated the same way. Over MCP, `nodes_list` with `check=true` shows the version of every node.
 
 ## Gateway keys
 

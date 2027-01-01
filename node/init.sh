@@ -388,6 +388,13 @@ else
 fi
 touch "$ROOT/traefik/acme.json"; chmod 600 "$ROOT/traefik/acme.json"
 install -d -o nodectl -g nodectl -m 755 "$ROOT/traefik/dynamic"
+# How long a client may take to send a request with its body: 10 minutes on a new node. An existing one keeps its value
+# from node.toml, and without one Traefik's default (60 s): nodectl config set request_timeout <seconds>
+if [[ ! -f "$ROOT/traefik/compose.yml" ]] && ! grep -q '^request_timeout' "$ROOT/node.toml" 2>/dev/null; then
+  runuser -u nodectl -- /usr/local/bin/nodectl config set request_timeout 600 >/dev/null
+fi
+READ_TIMEOUT=$(sed -nE 's/^request_timeout *= *([0-9]+) *$/\1/p' "$ROOT/node.toml" 2>/dev/null | head -1 || true)
+[[ -z "$READ_TIMEOUT" ]] || READ_TIMEOUT=$'\n'"      - --entrypoints.websecure.transport.respondingTimeouts.readTimeout=${READ_TIMEOUT}s"
 cat > "$ROOT/traefik/compose.yml" <<EOF
 services:
   traefik:
@@ -401,7 +408,7 @@ services:
       - --entrypoints.web.address=:80
       - --entrypoints.web.http.redirections.entrypoint.to=websecure
       - --entrypoints.web.http.redirections.entrypoint.scheme=https
-      - --entrypoints.websecure.address=:443
+      - --entrypoints.websecure.address=:443${READ_TIMEOUT}
       - --certificatesresolvers.le.acme.email=${EMAIL}
       - --certificatesresolvers.le.acme.storage=/acme.json
       - --certificatesresolvers.le.acme.httpchallenge.entrypoint=web

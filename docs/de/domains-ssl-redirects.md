@@ -86,6 +86,18 @@ nodusctl web-1 app add old-shop --stdin < old-shop.toml
 nodusctl web-1 apply old-shop
 ```
 
+## Lange Uploads
+
+Traefik gibt einem Client nur begrenzt Zeit, eine Anfrage samt Inhalt zu schicken. Was länger dauert, wird abgebrochen: Der Client sieht einen `502`, obwohl die App noch liest. Auf Knoten, die mit Nodus 1.1 oder neuer eingerichtet sind, liegt die Grenze bei 10 Minuten. Ältere Knoten haben Traefiks Standard von 60 Sekunden; damit endet ein Upload über eine Leitung mit 5 Mbit/s nach etwa 37 MB. So änderst du sie:
+
+```bash
+nodusctl web-1 config set request_timeout 600 --confirm traefik
+```
+
+Der Wert steht in Sekunden, von 10 bis 3600. Traefik wird dafür neu angelegt, deshalb sind alle Websites des Knotens einige Sekunden nicht erreichbar, und offene Verbindungen brechen ab; ohne `--confirm traefik` sagt der Befehl das nur. Startet Traefik mit dem neuen Wert nicht, kommt die alte Konfiguration zurück. Updates des Knotens und ein weiteres `init` behalten den Wert, `status` und `config show` zeigen ihn. Über MCP: `node_settings` mit `key="request_timeout"`.
+
+Mit einer längeren Grenze halten langsame Clients ihre Verbindungen länger, deshalb lässt sie sich nicht abschalten. Deine Apps brauchen weiter eigene Grenzen für Größe und Dauer von Anfragen.
+
 ## Ports jenseits von HTTP
 
 HTTP und HTTPS laufen immer über Traefik, und die Ports 80 und 443 gehören ihm. Alles andere, etwa ein Datenbank-Client, SIP oder ein Spieleserver, braucht einen `[[port]]`-Block oder `port add`:

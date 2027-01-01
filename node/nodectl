@@ -1417,7 +1417,7 @@ def cmd_status(args, opts):
                  "memory": _meminfo(),
                  "disk": {"total_bytes": disk.total, "free_bytes": disk.free},
                  "nodectl_version": VERSION},
-        "traefik": {"state": traefik["state"] if traefik else None},
+        "traefik": {"state": traefik["state"] if traefik else None, "request_timeout": request_timeout()},
         "apps": apps,
         "unmanaged_containers": unmanaged,
         "adopt_backups": adopt_backups,
@@ -3101,6 +3101,83 @@ def save_node_config(cfg: dict) -> None:
         os.fsync(fh.fileno())
 
 
+# Traefik cuts off a request that takes longer than this to arrive, body included. Its own default is too short for
+# uploads over slow lines. The value is in node.toml, from there init.sh writes it into Traefik's compose.yml.
+TRAEFIK_READ_TIMEOUT = 60        # seconds: Traefik's default, without the option
+REQUEST_TIMEOUT = (10, 3600)     # a slow client holds its connection this long, so there is no "never"
+READ_TIMEOUT_OPTION = "--entrypoints.websecure.transport.respondingTimeouts.readTimeout="
+
+
+def request_timeout() -> int:
+    """The node's setting; a node without one keeps Traefik's default."""
+    v = node_config().get("request_timeout")
+    return v if isinstance(v, int) else TRAEFIK_READ_TIMEOUT
+
+
+def read_timeout_in(text: str) -> int:
+    """The request timeout in Traefik's arguments or compose.yml."""
+    m = re.search(re.escape(READ_TIMEOUT_OPTION) + r"(\d+)", text, re.I)
+    return int(m.group(1)) if m else TRAEFIK_READ_TIMEOUT
+
+
+def compose_with_read_timeout(text: str, seconds: int) -> str:
+    """Traefik's compose.yml with this request timeout."""
+    text = re.sub(r"^[ \t]*-[ \t]*[\"']?" + re.escape(READ_TIMEOUT_OPTION) + r".*\n", "", text, flags=re.M | re.I)
+    m = re.search(r"^([ \t]*-[ \t]*)--entrypoints\.websecure\.address=\S+[ \t]*\n", text, re.M)
+    if not m:
+        raise Fail("CONFLICT", f"{ROOT}/traefik/compose.yml is not the file nodectl wrote: no --entrypoints.websecure.address",
+                   "nodusctl node init <node> writes it again (for existing servers with --existing-host)")
+    return f"{text[:m.end()]}{m.group(1)}{READ_TIMEOUT_OPTION}{seconds}s\n{text[m.end():]}"
+
+
+def traefik_state() -> tuple[str | None, int, str]:
+    """(state, restarts, arguments) of the Traefik container; state None without one."""
+    r = docker(["inspect", "traefik", "--format", "{{.State.Status}} {{.RestartCount}} {{json .Args}}"], check=False, timeout=30)
+    state, restarts, args = (r.stdout.strip().split(" ", 2) + ["", "", ""])[:3] if r.returncode == 0 else ("", "", "")
+    return state or None, int(restarts or 0), args
+
+
+def set_request_timeout(seconds: int, confirmed: bool) -> dict:
+    """Store the setting, write it into Traefik's compose.yml and re-create a running Traefik. Does Traefik not come
+    up with it, the old file and the old container configuration come back."""
+    import time
+    path = ROOT / "traefik" / "compose.yml"
+    old = path.read_text(encoding="utf-8") if path.exists() else None
+    new = compose_with_read_timeout(old, seconds) if old is not None else None
+    state, _, args = traefik_state() if old is not None and shutil.which("docker") else (None, 0, "")
+    recreate = state == "running" and (new != old or read_timeout_in(args) != seconds)
+    if recreate:  # a change by hand that is not active yet would go live with it, and the way back would not help
+        other = sorted(set(re.findall(r"^[ \t]*-[ \t]*[\"']?(--[^\s\"']+)", old, re.M)) ^ {a for a in json.loads(args) if a.startswith("--")})
+        other = [a for a in other if not a.lower().startswith(READ_TIMEOUT_OPTION.lower())]
+        if other:
+            raise Fail("CONFLICT", f"Traefik runs with other options than {path} says: {', '.join(other)[:300]}",
+                       "Undo the change by hand, or make it active first: nodusctl node init <node> (--existing-host) writes the file again")
+    if recreate and not confirmed:
+        raise Fail("CONFIRM_REQUIRED", "Traefik is re-created for this: all websites of this node are unreachable for a few "
+                   "seconds, and open connections (uploads, downloads, WebSockets) break off.", "--confirm traefik", EXIT_CONFIRM)
+    if new != old:
+        atomic_write(path, new, 0o644)
+    if recreate:
+        up = ["compose", "-f", str(path), "up", "-d"]
+        r = docker(up, timeout=300, check=False)
+        problem = r.stderr.strip()[-400:] if r.returncode != 0 else None
+        if not problem:
+            time.sleep(3)  # with an option it does not know, Traefik ends at once and Docker restarts it
+            state, restarts, args = traefik_state()
+            if state != "running" or restarts or read_timeout_in(args) != seconds:
+                logs = docker(["logs", "--tail", "5", "traefik"], check=False, timeout=30)
+                problem = (logs.stdout + logs.stderr).strip()[-400:] or f"state {state}"
+        if problem:
+            atomic_write(path, old, 0o644)
+            docker(up, timeout=300, check=False)
+            raise Fail("APPLY_FAILED", f"Traefik did not start with request_timeout {seconds}; it runs as before again: {problem}",
+                       "docker logs traefik")
+    save_node_config({**node_config(), "request_timeout": seconds})
+    audit("config.set", key="request_timeout", value=seconds, traefik_recreated=recreate)
+    return {"request_timeout": seconds, "traefik_recreated": recreate,
+            **({} if recreate or state == "running" else {"note": "Traefik is not running; it starts with this value"})}
+
+
 def ensure_helper_image() -> str:
     if not image_exists(HELPER_IMAGE):
         r = subprocess.run(["docker", "build", "-q", "-t", HELPER_IMAGE, "-"], input=HELPER_DOCKERFILE,
@@ -3123,6 +3200,7 @@ def cmd_config_show(args, opts):
     cfg = node_config()
     out = {k: v for k, v in cfg.items() if k not in ("backup", "alerts")}
     out["build_cache_days"] = build_cache_days()
+    out["request_timeout"] = request_timeout()
     out["alerts"] = {**ALERT_DEFAULTS, **cfg.get("alerts", {})}
     return emit("config.show", out)
 
@@ -3147,6 +3225,11 @@ def cmd_config_set(args, opts):
         if not value.isdigit() or int(value) > 365:
             raise Fail("USAGE", "build_cache_days 0–365 (0 = no cleanup)", None, EXIT_USAGE)
         cfg[key] = int(value)
+    elif key == "request_timeout":
+        low, high = REQUEST_TIMEOUT
+        if not value.isdigit() or not low <= int(value) <= high:
+            raise Fail("USAGE", f"request_timeout {low}–{high} (seconds a client has to send a request, e.g. an upload)", None, EXIT_USAGE)
+        return emit("config.set", set_request_timeout(int(value), opts.get("confirm") == "traefik"))
     elif key == "link_domain":
         value = value.lower()
         if value == "auto":  # first domain among node_domain / hostname that points at this server
@@ -3176,7 +3259,7 @@ def cmd_config_set(args, opts):
             raise Fail("USAGE", "node_domain must be a hostname", None, EXIT_USAGE)
         cfg[key] = value
     else:
-        raise Fail("USAGE", f"Unknown key {key!r}", "link_domain, node_domain, metrics_retention_days, build_cache_days, alerts.<name>, watchdog", EXIT_USAGE)
+        raise Fail("USAGE", f"Unknown key {key!r}", "link_domain, node_domain, metrics_retention_days, build_cache_days, request_timeout, alerts.<name>, watchdog", EXIT_USAGE)
     save_node_config(cfg)
     audit("config.set", key=key)
     return emit("config.set", {key: value, "thresholds": {**ALERT_DEFAULTS, **cfg.get("alerts", {})}})
@@ -7717,6 +7800,10 @@ def cmd_doctor(args, opts):
         state = t.stdout.split()[0]
         _finding(f, "traefik", "ok" if state == "running" else "fail", f"Traefik is {state}",
                  None if state == "running" else f"docker compose -f {ROOT}/traefik/compose.yml up -d")
+        runs, want = read_timeout_in(t.stdout), request_timeout()
+        if state == "running" and runs != want:
+            _finding(f, "traefik.request_timeout", "warn", f"Traefik gives a request {runs} s to arrive, the setting request_timeout says {want} s",
+                     f"nodectl config set request_timeout {want} --confirm traefik (re-creates Traefik, a few seconds)")
         if "providers.file.directory" not in t.stdout:
             _finding(f, "traefik.file_provider", "warn", "Traefik does not load the file provider configuration (proxy apps, host network routes)", "Run init.sh again")
         started = t.stdout.split()[1][:19] + "Z" if len(t.stdout.split()) > 1 else "30m"
@@ -8034,7 +8121,8 @@ COMMANDS_TABLE = {
     "env link":       (cmd_env_link, "One-time link (HTTPS): set a value (KEY), paste/append .env (without KEY), --view to show, --edit to edit",
                        ["app", "KEY?"], ["--ttl MIN", "--replace", "--view --confirm <app>", "--edit --confirm <app>"], False, False),
     "config show":    (cmd_config_show, "Node settings", [], [], False, False),
-    "config set":     (cmd_config_set, "Node setting: link_domain (<domain>|auto|off), node_domain, metrics_retention_days, build_cache_days (0 = no cleanup), alerts.<name> (threshold %), watchdog (true|false)", ["key", "value"], [], False, False),
+    "config set":     (cmd_config_set, "Node setting: link_domain (<domain>|auto|off), node_domain, metrics_retention_days, build_cache_days (0 = no cleanup), request_timeout (seconds for a request with its body; re-creates Traefik), alerts.<name> (threshold %), watchdog (true|false)",
+                       ["key", "value"], ["--confirm traefik (for request_timeout)"], False, False),
     "metrics":        (cmd_metrics, "Resource usage in schema nodectl.metrics/v1: host (CPU, RAM, swap, disks, network) and Docker (per container/app)",
                        ["app?"], ["--interval SEC", "--volumes"], False, False),
     "metrics record": (cmd_metrics_record, "Store a compact sample (timer every 5 min)", [], [], False, False),

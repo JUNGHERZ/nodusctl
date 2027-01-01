@@ -85,7 +85,7 @@ Text that comes from an app, not from Nodus, is wrapped so your agent reads it a
 | `backup_target` | Set up the backup target: `show`, `test`, `garage_info`, `garage_connect`, `link`, `set`, `password_link` | changes | when it replaces a different target | – | `backup target …`, `backup password-link`, `garage info`, `garage grant` |
 | `app_exec` | Run a command or script in the container | destructive | yes, or within a grant | when `timeout_seconds` is above 150 | `app exec` |
 | `node_rules` | Show or replace the node rules | changes | – | – | `rules show`, `rules set` |
-| `node_settings` | Show or change node settings and alert thresholds | changes | – | – | `config show`, `config set` |
+| `node_settings` | Show or change node settings and alert thresholds | changes | for `request_timeout` | – | `config show`, `config set` |
 | `dns_settings` | DNS providers and records: `providers`, `show`, `add_provider`, `ttl`, `ensure`, `switch` | changes | for `switch` | – | `dns provider …`, `dns show`, `dns ttl`, `dns ensure`, `dns switch` |
 | `app_webhook` | Auto-deploy: `show`, `enable`, `disable`, `link`, `rotate` | changes | for `rotate` | – | `hook …` |
 | `app_repo_approve` | Approve what the app file in the repository asks for, then deploy | destructive | yes | the waiting deploy starts as a job on the node | `app approve` |
@@ -153,7 +153,7 @@ The other parameters, per tool. Optional parameters without a default are left o
 ### Settings, DNS and auto-deploy
 
 - **`node_rules`** — `node`; `text` string: Markdown, at most 4000 characters; without it, the tool shows the rules.
-- **`node_settings`** — `node`; `key` one of `link_domain`, `metrics_retention_days`, `build_cache_days`, `watchdog`; `value` string; `alert` string: an alert name such as `cpu_percent`, with `value` 1–100. Without `key` and `alert`, the tool shows the settings.
+- **`node_settings`** — `node`; `key` one of `link_domain`, `metrics_retention_days`, `build_cache_days`, `request_timeout`, `watchdog`; `value` string; `alert` string: an alert name such as `cpu_percent`, with `value` 1–100; `confirm_token` for `request_timeout`, which re-creates Traefik. If the MCP server runs on the same node, the answer to that call can get lost: then check the value with a call without `key`. Without `key` and `alert`, the tool shows the settings.
 - **`dns_settings`** — `op` one of `providers`, `show`, `add_provider`, `ttl`, `ensure`, `switch`; `node` string: the node that holds the provider access, by default `dns_node` from the configuration, else the server's own node; `provider` string and `type` one of `luadns`, `ovh`, for `add_provider`; `endpoint` one of `eu` (default), `ca`, `us`, for OVH; `domains` list of strings; `ttl` integer = `300`: for `ttl` (60–86400) and for the records `ensure` creates; `point_to` string: the node the domains should point to, for `ensure` and `switch`; `from_node` string: for `switch`, only records that point to this node; `dry_run` boolean = `false`, for `ensure`; `confirm_token` for `switch`.
 - **`app_webhook`** — `node`, `app`; `op` one of `show` (default), `enable`, `disable`, `link`, `rotate`; `poll_only` boolean = `false`; `poll_minutes` integer; `confirm_token` for `rotate`.
 - **`github_deploy`** — `node`, `app`.

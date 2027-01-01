@@ -179,6 +179,14 @@ rule of their own).
 
 `$` in `command`, `entrypoint`, `healthcheck` is escaped for Compose – the shell in the container sees `$VAR`.
 Rules: ports 80/443 belong to Traefik. A published port may be used only once on a node.
+
+**Request timeout:** Traefik cuts off a request that takes longer to arrive, body included, than
+`entrypoints.websecure.transport.respondingTimeouts.readTimeout`. The node setting `request_timeout` (10–3600 s, in
+`node.toml`) sets it: `init.sh` writes it into `traefik/compose.yml`, 600 on a new node; a node set up before 1.1 has no
+value and keeps Traefik's 60 s. `config set request_timeout <s> --confirm traefik` changes the file and re-creates Traefik;
+if it does not start, the old file comes back (`APPLY_FAILED`). It refuses (`CONFLICT`) when the file holds options the
+running Traefik does not have, because they would go live as well. There is no "never", so that a slow client cannot hold
+a connection forever. `status` and `config show` show the value, `doctor` warns when the running Traefik has another one.
 All apps are in the network `edge` and reach each other via `nc-<app>` and their `aliases`.
 
 ## 5. JSON contract
@@ -587,7 +595,7 @@ guard rails, not a sandbox.
 `app_env`, `app_exec`, `app_webhook`, `app_repo_approve`, `backups`, `backup_target`, `dns_settings`, `job_get`,
 `updates_check`, `github_deploy`, `nodectl_read`. `app_exec` needs a confirmation per command; with `grant_minutes`
 (max. 60) the human approves further commands for the same app. Annotations (`readOnlyHint`, `destructiveHint`, …) per
-tool. Destructive actions take two steps: a preview with `confirm_token` (single use, 10 min, bound to the parameters),
+tool. Destructive actions, and `node_settings` with `request_timeout`, take two steps: a preview with `confirm_token` (single use, 10 min, bound to the parameters),
 then the execution. Removing a single .env key or app file (`app_env`/`app_files` with `op="rm"`) takes these two steps
 too; an agent that works on its own may send the second itself. Logs and file contents come as `untrusted_content`. No
 secrets in plain text; the human sets values through one-time links. Long operations start as a nodectl job (`--async`)

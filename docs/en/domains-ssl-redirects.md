@@ -86,6 +86,18 @@ nodusctl web-1 app add old-shop --stdin < old-shop.toml
 nodusctl web-1 apply old-shop
 ```
 
+## Long uploads
+
+Traefik gives a client a limited time to send a request with its body. Whatever takes longer is cut off: the client sees a `502`, although the app is still reading. On nodes set up with Nodus 1.1 or later, the limit is 10 minutes. Older nodes have Traefik's default of 60 seconds, which ends an upload over a 5 Mbit/s line after about 37 MB. Change it with:
+
+```bash
+nodusctl web-1 config set request_timeout 600 --confirm traefik
+```
+
+The value is in seconds, from 10 to 3600. Traefik is re-created for it, so all websites of the node are unreachable for a few seconds and open connections break off; without `--confirm traefik`, the command only says so. If Traefik doesn't start with the new value, the old configuration comes back. Updates of the node and another `init` keep the value, and `status` and `config show` show it. Over MCP, `node_settings` with `key="request_timeout"`.
+
+A longer limit lets slow clients hold their connections longer, so it can't be turned off. Your apps still need limits of their own for the size and the duration of requests.
+
 ## Ports beyond HTTP
 
 HTTP and HTTPS always go through Traefik, and ports 80 and 443 belong to it. Anything else, such as a database client, SIP or a game server, needs a `[[port]]` block or `port add`:

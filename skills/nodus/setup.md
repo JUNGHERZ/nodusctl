@@ -68,6 +68,7 @@ Every node points to itself, so that other AI chats or agents use nodectl instea
 - Set up a **backup target** (`move-backup.md`), otherwise `status` reports `BACKUP_NOT_CONFIGURED`.
 - More settings: `config set alerts.<name> <percent>`, `config set metrics_retention_days 14`,
   `config set build_cache_days 3` (the nightly cleanup of unused build cache; default 7, 0 = off),
+  `config set request_timeout 600 --confirm traefik` (long uploads, see `troubleshooting.md`),
   `config set watchdog false`.
 
 ## DNS and certificates

@@ -51,7 +51,7 @@ Messages and hints are in English, so agents read them the same everywhere. Act 
 
 ## Confirmations
 
-On the command line, a destructive command needs `--confirm <name>`: the app, or for some commands `backup`, `rules`, a provider, a key or a node. Without it, nothing happens: the answer is `CONFIRM_REQUIRED` with exit code `3`, and `hint` names the flag. Plain-text secrets need `--reveal` as well (`env get`, `hook secret`, `backup password --reveal --confirm backup`). Two commands answer with a preview instead of an error: `app adopt` and `app approve` without `--confirm` return `ok` with what they would do, and `app adopt` adds the warning `CONFIRM_REQUIRED`. The Easypanel migration asks for `--confirm easypanel` before it stops or removes anything.
+On the command line, a destructive command needs `--confirm <name>`: the app, or for some commands `backup`, `rules`, `traefik`, a provider, a key or a node. Without it, nothing happens: the answer is `CONFIRM_REQUIRED` with exit code `3`, and `hint` names the flag. Plain-text secrets need `--reveal` as well (`env get`, `hook secret`, `backup password --reveal --confirm backup`). Two commands answer with a preview instead of an error: `app adopt` and `app approve` without `--confirm` return `ok` with what they would do, and `app adopt` adds the warning `CONFIRM_REQUIRED`. The Easypanel migration asks for `--confirm easypanel` before it stops or removes anything.
 
 Through MCP, most destructive tools first return a preview with `needs_confirmation` and a `confirm_token`, and act only when they are called again with the same parameters and the token. A token works once and for 10 minutes; otherwise the answer is `CONFIRM_INVALID` or `CONFIRM_MISMATCH`. Details in [MCP tools](mcp-tools.md).
 
@@ -145,7 +145,7 @@ You don't call them by hand: `nodusctl app move`, `nodusctl <node> backup restor
 | `BUILD_FAILED` | `docker build` failed; `message` shows the last lines. | Fix the Dockerfile or the build context; check `[source] path` and `dockerfile`. |
 | `GIT_FAILED` | Fetching the repository failed. | A private repository needs the read key (`repokey`) as a deploy key on GitHub; check branch and path. |
 | `HOOK_FAILED` | `pre_deploy` failed; the old version keeps running. | Read the hook's output in `message`. |
-| `APPLY_FAILED` | Docker Compose couldn't start the app; `message` holds Docker's output. | Read the output; `logs <app>`. |
+| `APPLY_FAILED` | Docker Compose couldn't start the app, or Traefik with a new `request_timeout` (it then runs as before again); `message` holds the output. | Read the output; `logs <app>`. |
 | `APPROVAL_REQUIRED` | The app file in the repository asks for ports, host folders or privileges that nobody approved; the old version keeps running. | Show it to the person; after their OK, `app approve <app> --confirm <app>`. |
 | `ADOPT_FAILED` | The adopted container didn't run; the old one was restored. | Read the cause in `message`, fix it, then adopt again. |
 | `RENAME_FAILED` | The rename failed; the old state is back. | Read `message`, then try again. |

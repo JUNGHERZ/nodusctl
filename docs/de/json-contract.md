@@ -51,7 +51,7 @@ Meldungen und Hinweise sind auf Englisch, damit Agenten sie überall gleich lese
 
 ## Bestätigungen
 
-Auf der Kommandozeile braucht ein destruktiver Befehl `--confirm <name>`: die App oder bei manchen Befehlen `backup`, `rules`, einen Anbieter, einen Schlüssel oder einen Knoten. Ohne passiert nichts: Die Antwort ist `CONFIRM_REQUIRED` mit Exit-Code `3`, und `hint` nennt das Flag. Geheimnisse im Klartext brauchen zusätzlich `--reveal` (`env get`, `hook secret`, `backup password --reveal --confirm backup`). Zwei Befehle antworten mit einer Vorschau statt eines Fehlers: `app adopt` und `app approve` ohne `--confirm` geben `ok` mit dem zurück, was sie tun würden, und `app adopt` ergänzt die Warnung `CONFIRM_REQUIRED`. Der Umzug von Easypanel verlangt `--confirm easypanel`, bevor er etwas stoppt oder entfernt.
+Auf der Kommandozeile braucht ein destruktiver Befehl `--confirm <name>`: die App oder bei manchen Befehlen `backup`, `rules`, `traefik`, einen Anbieter, einen Schlüssel oder einen Knoten. Ohne passiert nichts: Die Antwort ist `CONFIRM_REQUIRED` mit Exit-Code `3`, und `hint` nennt das Flag. Geheimnisse im Klartext brauchen zusätzlich `--reveal` (`env get`, `hook secret`, `backup password --reveal --confirm backup`). Zwei Befehle antworten mit einer Vorschau statt eines Fehlers: `app adopt` und `app approve` ohne `--confirm` geben `ok` mit dem zurück, was sie tun würden, und `app adopt` ergänzt die Warnung `CONFIRM_REQUIRED`. Der Umzug von Easypanel verlangt `--confirm easypanel`, bevor er etwas stoppt oder entfernt.
 
 Über MCP geben die meisten destruktiven Werkzeuge zuerst eine Vorschau mit `needs_confirmation` und einem `confirm_token` zurück und handeln erst, wenn sie noch einmal mit denselben Parametern und dem Token aufgerufen werden. Ein Token gilt einmal und 10 Minuten lang; sonst lautet die Antwort `CONFIRM_INVALID` oder `CONFIRM_MISMATCH`. Einzelheiten in [MCP-Werkzeuge](mcp-tools.md).
 
@@ -145,7 +145,7 @@ Von Hand rufst du sie nicht auf: `nodusctl app move`, `nodusctl <knoten> backup 
 | `BUILD_FAILED` | `docker build` schlug fehl; `message` zeigt die letzten Zeilen. | Dockerfile oder Build-Kontext korrigieren; `[source] path` und `dockerfile` prüfen. |
 | `GIT_FAILED` | Das Holen des Repositorys schlug fehl. | Ein privates Repository braucht den Lese-Schlüssel (`repokey`) als Deploy-Schlüssel bei GitHub; Branch und Pfad prüfen. |
 | `HOOK_FAILED` | `pre_deploy` schlug fehl; die alte Version läuft weiter. | Die Ausgabe des Hooks in `message` lesen. |
-| `APPLY_FAILED` | Docker Compose konnte die App nicht starten; `message` enthält die Ausgabe von Docker. | Die Ausgabe lesen; `logs <app>`. |
+| `APPLY_FAILED` | Docker Compose konnte die App nicht starten oder Traefik nicht mit einem neuen `request_timeout` (es läuft dann weiter wie vorher); `message` enthält die Ausgabe. | Die Ausgabe lesen; `logs <app>`. |
 | `APPROVAL_REQUIRED` | Die App-Datei im Repository verlangt Ports, Host-Ordner oder Rechte, die niemand freigegeben hat; die alte Version läuft weiter. | Dem Menschen zeigen; nach seinem OK `app approve <app> --confirm <app>`. |
 | `ADOPT_FAILED` | Der übernommene Container lief nicht; der alte wurde wiederhergestellt. | Die Ursache in `message` lesen, beheben, dann erneut übernehmen. |
 | `RENAME_FAILED` | Das Umbenennen schlug fehl; der alte Zustand ist zurück. | `message` lesen, dann noch einmal versuchen. |

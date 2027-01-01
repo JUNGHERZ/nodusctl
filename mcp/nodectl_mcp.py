@@ -1490,11 +1490,14 @@ async def node_rules(node: str, text: Optional[str] = None) -> dict:
 
 @tool("Node settings", CHANGE_IDEM)
 async def node_settings(node: str, key: Optional[Literal["link_domain", "metrics_retention_days", "build_cache_days",
-                                                         "watchdog"]] = None,
-                        value: Optional[str] = None, alert: Optional[str] = None) -> dict:
+                                                         "request_timeout", "watchdog"]] = None,
+                        value: Optional[str] = None, alert: Optional[str] = None,
+                        confirm_token: Optional[str] = None) -> dict:
     """Settings of a node. Without key/alert: show them. link_domain = domain for one-time links (<domain>, "auto" =
     node name if its DNS points to the server, "off"); metrics_retention_days 1–90; build_cache_days 0–365 = the nightly
-    cleanup deletes build cache unused for so long (default 7, 0 = off; see node_cleanup); watchdog true|false.
+    cleanup deletes build cache unused for so long (default 7, 0 = off; see node_cleanup); request_timeout 10–3600 =
+    seconds a client has to send a request with its body (uploads that take longer end with a 502; 600 on new nodes, 60
+    without the setting) – two steps with confirm_token, because Traefik is re-created; watchdog true|false.
     alert="<name>" with value 1–100 sets an alert threshold in % (names: see the output → alerts)."""
     if key is None and alert is None:
         return await nodectl(node, ["config", "show"])
@@ -1504,7 +1507,21 @@ async def node_settings(node: str, key: Optional[Literal["link_domain", "metrics
         if not re.match(r"^[a-z_]{1,40}\Z", alert):
             raise ToolError("USAGE", "Invalid alert name")
         return await nodectl(node, ["config", "set", f"alerts.{alert}", value])
-    return await nodectl(node, ["config", "set", key, value])
+    if key != "request_timeout":
+        return await nodectl(node, ["config", "set", key, value])
+    if not re.match(r"^[0-9]{1,4}\Z", value):
+        raise ToolError("USAGE", "request_timeout: seconds, 10–3600")
+    params = {"node": node, "key": key, "value": value}
+    if not confirm_token:
+        now_ = ((await nodectl(node, ["config", "show"])).get("data") or {}).get("request_timeout")
+        if now_ is None:
+            raise ToolError("CONFLICT", f"nodectl on {node} does not know request_timeout yet", f"nodusctl node update {node}")
+        return CONFIRM.issue("node_settings", params, {
+            "node": node, "request_timeout": {"now": now_, "new": int(value)},
+            "risk": "Traefik is re-created: all websites of the node are unreachable for a few seconds, open connections break off",
+            "note": "If this MCP server runs on the same node, its answer can get lost: then check with node_settings(node)"})
+    CONFIRM.take(confirm_token, "node_settings", params)
+    return await nodectl(node, ["config", "set", key, value, "--confirm", "traefik"])
 
 
 @tool("DNS providers", CHANGE)

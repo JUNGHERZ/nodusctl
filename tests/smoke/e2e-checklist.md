@@ -75,6 +75,15 @@ on a small ext4 disk (btrfs frees space late, so `freed_bytes` would be 0):
 - [ ] Disk above `alerts.disk_percent`: one run with 24 h, no second one the same day
 - [ ] `doctor` shows the last run, `audit` has an entry with trigger and bytes for each
 
+### Long uploads
+
+With a small HTTP server behind Traefik that reads the whole body, and `curl --limit-rate 100k -T <file>`:
+
+- [ ] A node set up with 1.0.0 and updated: Traefik is untouched, an upload of 68 seconds ends after 60 with an error
+- [ ] `config set request_timeout 600` asks for `--confirm traefik`; with it, the same upload succeeds
+- [ ] `init` again keeps the value; on a new node it is 600
+- [ ] `doctor` has no finding `traefik.request_timeout`
+
 ### Hook and Action
 
 - [ ] `config set link_domain a.m7.test`, `hook enable gh --poll 0`
@@ -219,3 +228,12 @@ containerd image store and Docker 28.5.2 with overlay2, Docker's data on ext4. A
 - Docker 29 counts layers that images use as build cache (151 MB where Docker 28 says 21 MB); `cleanup` leaves them out.
 - `keep_images` does nothing for a Compose app that builds its own images: after four deploys, three nameless images were
   left on overlay2, none with the containerd image store (backlog, SPEC.md §17).
+
+## Long uploads, 2027-01-01
+
+On the same machines, with Traefik v3.6 from `init`; all checks under "Long uploads" passed.
+
+- Node set up with 1.0.0: an upload of 68 seconds ended with a 502 after 60.2 seconds. After `config set request_timeout 600`
+  the same upload got its 200 after 68.0 seconds.
+- New node: 600 from the start. With 10, an upload of 20 seconds ended after 10.2 seconds; with 30 it got through.
+- While Traefik was re-created, the node did not answer for 0.3 to 1.8 seconds.

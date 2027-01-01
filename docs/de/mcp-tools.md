@@ -85,7 +85,7 @@ Text, der aus einer App kommt und nicht von Nodus, wird eingepackt, damit dein A
 | `backup_target` | Das Backup-Ziel einrichten: `show`, `test`, `garage_info`, `garage_connect`, `link`, `set`, `password_link` | ändernd | wenn es ein anderes Ziel ersetzt | – | `backup target …`, `backup password-link`, `garage info`, `garage grant` |
 | `app_exec` | Einen Befehl oder ein Skript im Container ausführen | destruktiv | ja, oder innerhalb einer Freigabe | wenn `timeout_seconds` über 150 liegt | `app exec` |
 | `node_rules` | Die Knotenregeln zeigen oder ersetzen | ändernd | – | – | `rules show`, `rules set` |
-| `node_settings` | Einstellungen und Alarmschwellen des Knotens zeigen oder ändern | ändernd | – | – | `config show`, `config set` |
+| `node_settings` | Einstellungen und Alarmschwellen des Knotens zeigen oder ändern | ändernd | bei `request_timeout` | – | `config show`, `config set` |
 | `dns_settings` | DNS-Anbieter und -Einträge: `providers`, `show`, `add_provider`, `ttl`, `ensure`, `switch` | ändernd | für `switch` | – | `dns provider …`, `dns show`, `dns ttl`, `dns ensure`, `dns switch` |
 | `app_webhook` | Auto-Deploy: `show`, `enable`, `disable`, `link`, `rotate` | ändernd | für `rotate` | – | `hook …` |
 | `app_repo_approve` | Freigeben, was die App-Datei im Repository verlangt, dann deployen | destruktiv | ja | der wartende Deploy startet als Job auf dem Knoten | `app approve` |
@@ -153,7 +153,7 @@ Die übrigen Parameter, je Werkzeug. Optionale Parameter ohne Standardwert falle
 ### Einstellungen, DNS und Auto-Deploy
 
 - **`node_rules`** — `node`; `text` String: Markdown, höchstens 4000 Zeichen; ohne ihn zeigt das Werkzeug die Regeln.
-- **`node_settings`** — `node`; `key` eins von `link_domain`, `metrics_retention_days`, `build_cache_days`, `watchdog`; `value` String; `alert` String: ein Alarmname wie `cpu_percent`, mit `value` 1–100. Ohne `key` und `alert` zeigt das Werkzeug die Einstellungen.
+- **`node_settings`** — `node`; `key` eins von `link_domain`, `metrics_retention_days`, `build_cache_days`, `request_timeout`, `watchdog`; `value` String; `alert` String: ein Alarmname wie `cpu_percent`, mit `value` 1–100; `confirm_token` für `request_timeout`, das Traefik neu anlegt. Läuft der MCP-Server auf demselben Knoten, kann die Antwort auf diesen Aufruf verloren gehen: Dann prüf den Wert mit einem Aufruf ohne `key`. Ohne `key` und `alert` zeigt das Werkzeug die Einstellungen.
 - **`dns_settings`** — `op` eins von `providers`, `show`, `add_provider`, `ttl`, `ensure`, `switch`; `node` String: der Knoten mit dem Zugang zum Anbieter, standardmäßig `dns_node` aus der Konfiguration, sonst der eigene Knoten des Servers; `provider` String und `type` eins von `luadns`, `ovh`, für `add_provider`; `endpoint` eins von `eu` (Standard), `ca`, `us`, für OVH; `domains` Liste von Strings; `ttl` Integer = `300`: für `ttl` (60–86400) und für die Einträge, die `ensure` anlegt; `point_to` String: der Knoten, auf den die Domains zeigen sollen, für `ensure` und `switch`; `from_node` String: bei `switch` nur Einträge, die auf diesen Knoten zeigen; `dry_run` Boolean = `false`, für `ensure`; `confirm_token` für `switch`.
 - **`app_webhook`** — `node`, `app`; `op` eins von `show` (Standard), `enable`, `disable`, `link`, `rotate`; `poll_only` Boolean = `false`; `poll_minutes` Integer; `confirm_token` für `rotate`.
 - **`github_deploy`** — `node`, `app`.

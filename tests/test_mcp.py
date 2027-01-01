@@ -312,6 +312,30 @@ class Cleanup(unittest.IsolatedAsyncioTestCase):
                                  ("call", ["config", "set", "build_cache_days", "0"])])
 
 
+class RequestTimeout(unittest.IsolatedAsyncioTestCase):
+    async def test_preview_then_token(self):
+        m, calls, shown = server(), [], {"request_timeout": 60}
+
+        async def nodectl(node, args, stdin=None, timeout=180):
+            calls.append(args)
+            return {"ok": True, "data": dict(shown)}
+
+        with mock.patch.object(m, "nodectl", nodectl):
+            pre = await m.node_settings("a", key="request_timeout", value="600")
+            self.assertEqual(pre["preview"]["request_timeout"], {"now": 60, "new": 600})
+            self.assertEqual(calls, [["config", "show"]])
+            with self.assertRaises(m.ToolError) as e:
+                await m.node_settings("a", key="request_timeout", value="900", confirm_token=pre["confirm_token"])
+            self.assertEqual(e.exception.code, "CONFIRM_MISMATCH")
+            pre = await m.node_settings("a", key="request_timeout", value="600")
+            await m.node_settings("a", key="request_timeout", value="600", confirm_token=pre["confirm_token"])
+            self.assertEqual(calls[-1], ["config", "set", "request_timeout", "600", "--confirm", "traefik"])
+            shown.clear()  # a node that is not updated yet
+            with self.assertRaises(m.ToolError) as e:
+                await m.node_settings("a", key="request_timeout", value="600")
+        self.assertIn("node update a", e.exception.hint)
+
+
 class CommandLine(unittest.TestCase):
     def test_wrong_call_is_usage_as_json(self):
         m = server()

@@ -54,6 +54,10 @@ doesn't start at all: `--oneoff`. Codes: `NONZERO_EXIT` (the command itself fail
   this every night, and once a day with 24 hours when the disk is above `alerts.disk_percent`. Still tight: a lower
   `build_cache_days`, a lower `[deploy] keep_images`, or large volumes (`metrics --volumes`). Never `docker system prune`
   or `docker image prune -a`: `rollback` needs the older images.
+- **Uploads break off with a `502` after a minute:** Traefik waits only so long for a request with its body (`status` →
+  `traefik.request_timeout`; 60 s on nodes set up before 1.1, 600 s since). `config set request_timeout <seconds>`
+  (10–3600; MCP: `node_settings`) re-creates Traefik: all websites of the node are unreachable for a few seconds, so show
+  that to the user first and add `--confirm traefik` only after their OK.
 - **Crash loop:** `status` shows restarts, the watchdog gives up after 3 restarts per hour (`WATCHDOG_GAVE_UP`) →
   look for the cause in `logs`, don't keep restarting.
 - **After an adoption a port works only over IPv4:** fixed since v0.6 (ports without `host_ip` bind IPv4 and IPv6);
