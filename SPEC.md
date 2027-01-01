@@ -1,4 +1,4 @@
-# Nodus – Specification (1.1.1)
+# Nodus – Specification (1.1.2)
 
 A lightweight tool to run Ubuntu nodes with Docker – built to be operated by AI agents (and by humans through an
 agent), not by humans at a terminal.
@@ -250,7 +250,7 @@ Fingerprint = `sha256:` + the first 12 hex characters. Every change sets `restar
 
 ## 7. Command reference
 
-`nodectl describe` is authoritative. Status 1.1.1:
+`nodectl describe` is authoritative. Status 1.1.2:
 
 | Group | Commands | Status |
 |---|---|---|
@@ -559,8 +559,10 @@ images, containers or volumes, never `docker system prune`, no restart or config
   the node as an image. There, `cleanup` leaves the mark aside: images still stay, but the cache behind them goes too once
   unused for so long. The answer says so (`BUILD_CACHE_SHARED`), and its sizes include layers of images.
 - It waits while an app operation (lock of the app) or any build (`InUse` in the Engine API) is running: the timer and jobs
-  up to 30 min, then `skipped`; by hand without `--async` it is `CONFLICT`. A deploy that starts meanwhile is not held up;
-  BuildKit protects what a running build uses.
+  up to 30 min, then `skipped`; by hand without `--async` it is `CONFLICT`. BuildKit protects what a running build uses.
+- Docker locks its whole build cache while it deletes, about a second per record on a busy node, and builds wait for that. So
+  records go in portions of ten, and before each portion the cleanup waits for running app operations: a deploy that starts
+  meanwhile waits for one portion at most. After 5 h the run ends, and the next one goes on.
 - Result: `cache_before_bytes`, `cache_after_bytes` (without layers that images use; Docker 29 counts them in),
   `deleted_records`, and `freed_bytes`, measured on the file systems of Docker's root directory and `/var/lib/containerd`.
 - `--dry-run`: `cache_bytes` and `freeable_bytes_estimate`, the size of the same selection; builds in between change it.

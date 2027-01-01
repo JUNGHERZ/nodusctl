@@ -8,7 +8,7 @@
 
 **🇬🇧 English** · [🇩🇪 Deutsch](README.de.md)
 
-[![Version](https://img.shields.io/badge/version-1.1.1-13798C)](CHANGELOG.md) [![License](https://img.shields.io/badge/license-Apache--2.0-0B2545)](LICENSE) ![Ubuntu](https://img.shields.io/badge/Ubuntu-22.04%20%7C%2024.04-E95420?logo=ubuntu&logoColor=white) ![Python](https://img.shields.io/badge/python-%E2%89%A53.10-3776AB?logo=python&logoColor=white) ![Node.js](https://img.shields.io/badge/node-%E2%89%A520-339933?logo=node.js&logoColor=white) ![MCP](https://img.shields.io/badge/MCP-stdio%20%7C%20HTTP-2EC4B6)
+[![Version](https://img.shields.io/badge/version-1.1.2-13798C)](CHANGELOG.md) [![License](https://img.shields.io/badge/license-Apache--2.0-0B2545)](LICENSE) ![Ubuntu](https://img.shields.io/badge/Ubuntu-22.04%20%7C%2024.04-E95420?logo=ubuntu&logoColor=white) ![Python](https://img.shields.io/badge/python-%E2%89%A53.10-3776AB?logo=python&logoColor=white) ![Node.js](https://img.shields.io/badge/node-%E2%89%A520-339933?logo=node.js&logoColor=white) ![MCP](https://img.shields.io/badge/MCP-stdio%20%7C%20HTTP-2EC4B6)
 
 *Nodus* is Latin for knot (say NO-dus) and the root of the English *node*, which is what it looks after: the nodes of your fleet. It is also the knot that keeps a ship at the quay. Nodus moors your apps safely on your servers, and your AI agent is the pilot that brings them there.
 

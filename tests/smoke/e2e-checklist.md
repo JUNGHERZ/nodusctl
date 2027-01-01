@@ -75,7 +75,9 @@ a cleanup that removes only the top layer looks right.
 - [ ] The same on Docker before 29.10 with the containerd image store and the base image on the node (`docker pull alpine:3`):
       old cache goes as well, with the warning `BUILD_CACHE_SHARED`
 - [ ] `build_cache_days` 0: nothing is deleted by hand, by the timer or on a full disk
-- [ ] `cleanup` during a deploy: `CONFLICT`; with `--async` it waits; the deploy succeeds. A deploy during a cleanup succeeds
+- [ ] `cleanup` during a deploy: `CONFLICT`; with `--async` it waits; the deploy succeeds
+- [ ] A deploy during the cleanup of a large cache (some hundred records, `RUN echo $N` with a build argument) takes little
+      longer than alone, and the cleanup goes on after it
 - [ ] Disk above `alerts.disk_percent`: one run with 24 h, no second one the same day
 - [ ] `doctor` shows the last run, `audit` has an entry with trigger and bytes for each
 
@@ -248,6 +250,13 @@ With records picked by nodectl and deleted by id, on 28.5.2 (overlay2), 29.1.0, 
 of three layers, two more in the final image and a restart in between: old cache gone (0 of 5 layers), fresh cache complete
 (5 of 5), `--dry-run` equal to what went, `rollback` fine. On 29.1.0 and 29.8.2 also: a deploy during a cleanup and a cleanup
 during a deploy, a build while unused records were deleted next to it 28 times, the timer, and the full disk.
+
+### And for 1.1.2
+
+On a production node with 5,500 records (238 GB), 1.1.1 deleted in requests of 2,000 records. Docker answered nothing about its
+build cache meanwhile (`system/df` ran into every time limit), so new builds would have waited for more than an hour. Ending the
+client stopped the deletion at once and released the lock, without harm (tried on 29.1.0 first). With portions of ten on
+29.1.0: a deploy in the middle of 1,455 deletions took 24 instead of 14 seconds, and the cleanup went on after it.
 
 ## Long uploads, 2027-01-01
 

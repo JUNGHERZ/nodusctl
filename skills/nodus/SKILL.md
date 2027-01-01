@@ -3,7 +3,7 @@ name: nodus
 description: Operates Ubuntu Docker nodes with Nodus, through the Nodus MCP connector or the nodusctl CLI (the agent on each node is nodectl). Set up and update nodes, status and diagnosis, create apps from GitHub, images or Compose, deploy, adopt, update and move them, .env secrets via one-time links, volumes, ports, domains with SSL, DNS, backups, metrics and migration from Easypanel. Use it for anything that concerns servers, containers, domains, deploys or secrets on these nodes. Also use it when a dictated or transcribed request names the tool in another form, such as Nodus, nodusctl, nodus CTL, Notus, Nodos or No dus, or by its old names nodectl and nctl.
 license: Apache-2.0
 metadata:
-  version: "1.1.1"
+  version: "1.1.2"
 ---
 
 # Operating Nodus

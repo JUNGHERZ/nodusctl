@@ -1,6 +1,6 @@
 {
   "name": "nodus",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Run Docker apps on your own Ubuntu servers with Nodus: the skill nodus and the MCP server of nodusctl (install nodusctl first: npm install -g @jungherz-de/nodusctl).",
   "author": {
     "name": "Jungherz GmbH"

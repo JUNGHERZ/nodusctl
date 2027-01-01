@@ -302,6 +302,30 @@ class Selection(unittest.TestCase):
         self.assertEqual((docker.deleted, len(docker.requests)), (order, 2))
 
 
+class Portions(Case):
+    """Docker locks its build cache during each request, so a large cleanup must leave room for deploys."""
+
+    def test_small_requests_and_a_pause_for_deploys(self):
+        self.assertLessEqual(nc.CLEANUP_BATCH, 10)
+        (self.root / "apps").mkdir()
+        (self.root / "apps" / "shop.toml").write_text('name = "shop"\ntype = "image"\nimage = "nginx"\n')
+        records, lock, seen = [record(f"r{i:02}") for i in range(25)], nc.AppLock("shop").__enter__(), []
+
+        def pause(seconds):
+            seen.append(len(self.docker.requests))  # nothing is asked of Docker while the app is busy
+            if len(seen) == 3:
+                lock.__exit__()
+
+        with mock.patch("time.sleep", side_effect=pause):
+            self.assertEqual(nc.delete_cache(nc.unused_cache(records, 24)), 25)
+        self.assertEqual((seen, len(self.docker.requests), len(self.docker.deleted)), ([0, 0, 0], 3, 25))
+
+    def test_ends_in_time(self):
+        with mock.patch.object(nc, "CLEANUP_TIMEOUT", 0), self.assertRaises(OSError) as e:
+            nc.delete_cache([record("a")])
+        self.assertIn("0 of 1 records", str(e.exception))
+
+
 class DiskFull(Case):
     def test_once_a_day_above_the_threshold(self):
         with mock.patch.object(nc, "spawn_job", return_value="job-1") as job:

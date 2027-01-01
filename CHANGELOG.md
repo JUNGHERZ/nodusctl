@@ -4,6 +4,12 @@ All notable changes to Nodus are documented in this file. The format follows [Ke
 
 ## [Unreleased]
 
+## [1.1.2] – 2027-01-01
+
+### Fixed
+
+- **Build cache cleanup** no longer holds up deploys. Docker locks its build cache while it deletes; on a node with 200 GB of cache, 1.1.1 would have kept every new build waiting for an hour or more. The cleanup now deletes in small portions and pauses while an app is being deployed, backed up or moved.
+
 ## [1.1.1] – 2027-01-01
 
 ### Fixed
@@ -68,7 +74,8 @@ Nodus grew out of nodectl, an internal tool, and continues its version 0.12.
 - `USAGE` and `FORBIDDEN` always exit with code 2: `nodusctl github connect` without a known repository and `nodectl firewall sync` without root exited with 1.
 - A flag a command does not take is `USAGE` before anything runs. nodectl 0.12 ignored it, so a typo such as `--no-firewal`, or `--plan` for `nodusctl app move` (which has no preview), went unnoticed and the command ran. This holds for `nodectl` on the node, the commands `nodusctl` runs itself, the Easypanel migration and the command line of the MCP server, which no longer takes `--rotat` for `--rotate` either. A switch with a value (`--force=no`) is refused too. `--help` after a command shows its entry from `describe` and runs nothing, and the commands of `nodusctl` take `--name=value` as well. The flags that nodectl 0.12 documented, including `env generate --bytes`, still work.
 
-[Unreleased]: https://github.com/JUNGHERZ/nodusctl/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/JUNGHERZ/nodusctl/compare/v1.1.2...HEAD
+[1.1.2]: https://github.com/JUNGHERZ/nodusctl/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/JUNGHERZ/nodusctl/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/JUNGHERZ/nodusctl/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/JUNGHERZ/nodusctl/releases/tag/v1.0.0

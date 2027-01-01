@@ -24,7 +24,7 @@ except ImportError:  # Python 3.10 (Ubuntu 22.04): apt install python3-tomli
     import tomli as tomllib
 from pathlib import Path
 
-VERSION = "1.1.1"
+VERSION = "1.1.2"
 ROOT = Path(os.environ.get("NODECTL_ROOT", "/opt/nodectl"))
 APP_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}\Z")
 KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}\Z")
@@ -6879,7 +6879,7 @@ def dns_clients() -> dict:
     return out
 
 
-def ns_of(zone: str, resolver: str = "1.1.1.1") -> list[str]:
+def ns_of(zone: str, resolver: str = "1.1.2.1") -> list[str]:
     """NS records of a zone via a minimal DNS query (no dig needed). Empty list on any problem."""
     import random
     import struct
@@ -7573,8 +7573,9 @@ def _sync_recv(args, opts):
 BUILD_CACHE_DAYS = 7           # default of the node setting build_cache_days; 0 = no cleanup
 DISK_FULL_HOURS = 24           # disk above alerts.disk_percent: unused for a day is enough, at most once a day
 CLEANUP_WAIT = 1800            # the timer and a job wait this long (seconds) for running deploys and builds
-CLEANUP_TIMEOUT = 3 * 3600
-CLEANUP_BATCH = 2000           # records per request to Docker
+CLEANUP_TIMEOUT = 5 * 3600     # then the run ends, and the next one goes on
+CLEANUP_BATCH = 10             # records per request: Docker locks its build cache for as long as one takes (about a second
+                               # per record on a busy node), and builds wait for that
 CLEANUP_STALE_DAYS = 3         # doctor warns when the last successful run is older
 CLEANUP_NAME = "_cleanup"      # lock and state file; no app can have this name
 
@@ -7699,15 +7700,22 @@ def unused_cache(records: list[dict], hours: int, every: bool = False) -> list[d
 def delete_cache(records: list[dict]) -> int:
     """Delete these records of the build cache and nothing else; returns how many went. By id and not with a time limit
     (`docker builder prune --filter until=`): after a restart of Docker, deleting a record marks the one below as used
-    just now, so that only the top layer of an old build would go, and the rest count as fresh again."""
+    just now, so that only the top layer of an old build would go, and the rest count as fresh again. In small portions,
+    and not while an app is being deployed: a large cache takes an hour or more, and nobody should have to wait for it."""
+    import time
     from urllib.parse import urlencode
     if not records:
         return 0
-    api, deleted = docker_api("/version", 30)["ApiVersion"], 0
-    for n in range(0, len(records), CLEANUP_BATCH):  # one address holds the ids: children come first, see unused_cache
+    api, deleted, end = docker_api("/version", 30)["ApiVersion"], 0, time.monotonic() + CLEANUP_TIMEOUT
+    for n in range(0, len(records), CLEANUP_BATCH):  # children come first, see unused_cache
+        while any(app_busy(a) for a in list_apps()) and time.monotonic() < end:
+            time.sleep(5)
+        if time.monotonic() >= end:
+            raise OSError(f"not finished after {CLEANUP_TIMEOUT // 3600} hours: {deleted} of {len(records)} records deleted; "
+                          "the next run goes on")
         ids = "|".join(re.escape(r["ID"]) for r in records[n:n + CLEANUP_BATCH])
         query = urlencode({"all": "1", "filters": json.dumps({"id": [f"^({ids})$"]})})
-        deleted += len(docker_api(f"/v{api}/build/prune?{query}", CLEANUP_TIMEOUT, "POST").get("CachesDeleted") or [])
+        deleted += len(docker_api(f"/v{api}/build/prune?{query}", 1800, "POST").get("CachesDeleted") or [])
     if not deleted:
         raise OSError(f"Docker deleted none of {len(records)} records")
     return deleted

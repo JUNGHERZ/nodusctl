@@ -46,7 +46,7 @@ nodusctl web-1 version
 ```
 
 ```json
-{"ok": true, "command": "version", "node": "web-1", "data": {"version": "1.1.1"}, "warnings": []}
+{"ok": true, "command": "version", "node": "web-1", "data": {"version": "1.1.2"}, "warnings": []}
 ```
 
 Geht etwas schief, ist `ok` gleich `false`, und `error` sagt, was passiert ist und was zu tun ist:

@@ -5,7 +5,7 @@
 
 const fs = require("node:fs");
 
-const VERSION = "1.1.1";
+const VERSION = "1.1.2";
 const REF_RE = /^[A-Za-z0-9._/-]{1,100}$/;
 const FINAL = new Set(["done", "failed", "superseded", "skipped"]);
 
