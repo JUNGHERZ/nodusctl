@@ -107,6 +107,7 @@ nodusctl web-1 config set build_cache_days 3
 - **Deploys gehen vor.** Solange ein Deploy, ein Backup, ein anderer Schritt einer App oder irgendein Docker-Build läuft, wartet der Timer bis zu 30 Minuten und lässt die Nacht dann aus. Von Hand lautet die Antwort `CONFLICT`; mit `--async` wartet der Job.
 - **Volle Platte.** Liegt eine Platte, die Docker nutzt, über `alerts.disk_percent`, startet der Timer des Watchdogs ein Aufräumen von allem, was 24 Stunden unbenutzt ist, höchstens einmal am Tag.
 - **Einstellung.** `build_cache_days` nimmt 0 bis 365 Tage; 0 schaltet all das ab.
+- **Docker vor 29.10.** Mit dem containerd-Image-Speicher erkennen diese Versionen nicht, welchen Cache Images noch nutzen, und würden das meiste behalten. Deshalb löscht `cleanup` dort auch den Cache hinter vorhandenen Images, wenn er so lange unbenutzt ist, und sagt das mit der Warnung `BUILD_CACHE_SHARED`. Die Images bleiben; nur der nächste Build einer solchen App beginnt von vorn.
 
 Das Audit-Log hat für jeden Lauf einen Eintrag mit Auslöser (`timer`, `manual` oder `disk_full`), gewonnenem Platz und einem Fehler, falls es einen gab. `doctor` zeigt den letzten Lauf und warnt, wenn er fehlschlug oder der letzte erfolgreiche mehr als 3 Tage her ist. Über MCP: `node_cleanup` und `node_settings`.
 

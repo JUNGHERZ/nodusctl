@@ -237,6 +237,7 @@ A warning doesn't stop the command; `ok` stays `true`. It points to something a 
 | `DOCKER_UNAVAILABLE` | `status` can't reach Docker. |
 | `DISK_LOW` | Less than 10 % of the disk is free. |
 | `DEAD_CONTAINERS` | Dead container entries without a name; harmless, they go with the next Docker restart. |
+| `BUILD_CACHE_SHARED` | Docker before 29.10 can't tell which build cache images still use; `cleanup` deletes the cache behind existing images too, once unused for so long. The images stay. |
 | `WATCHDOG_GAVE_UP` | The watchdog stopped acting on an app after three tries within an hour; look in `logs`. |
 | `WATCHDOG_ACTION_FAILED` | A restart or recreation by the watchdog failed. |
 | `PROXY_TARGET_UNREACHABLE` | The target of a proxy app doesn't answer. |

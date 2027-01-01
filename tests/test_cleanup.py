@@ -37,11 +37,13 @@ class Docker:
 
     def __init__(self, prune_rc=0, stderr=""):
         self.calls, self.prune_rc, self.stderr = [], prune_rc, stderr
+        self.version, self.store = "29.10.2", '[["driver-type","io.containerd.snapshotter.v1"]]'
 
     def __call__(self, args, timeout=120, check=True, stdin=None):
         self.calls.append(args)
         rc = self.prune_rc if args[:2] == ["builder", "prune"] else 0
-        return subprocess.CompletedProcess(args, rc, "/var/lib/docker\n" if args[0] == "info" else "", self.stderr if rc else "")
+        out = "" if args[0] != "info" else f"{self.version} {self.store}\n" if "Version" in args[-1] else "/var/lib/docker\n"
+        return subprocess.CompletedProcess(args, rc, out, self.stderr if rc else "")
 
     @property
     def prunes(self):
@@ -69,11 +71,14 @@ class Case(unittest.TestCase):
     def disks(self):
         return [{"mount": "/var/lib/docker", "free_bytes": next(self.free, 13 * GIB), "percent": self.percent}]
 
-    def run_cleanup(self, *flags) -> dict:
+    def answer(self, *flags) -> dict:
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             nc.cmd_cleanup([], {f: True for f in flags})
-        return json.loads(out.getvalue())["data"]
+        return json.loads(out.getvalue())
+
+    def run_cleanup(self, *flags) -> dict:
+        return self.answer(*flags)["data"]
 
     def setting(self, key, value):
         with contextlib.redirect_stdout(io.StringIO()):
@@ -162,6 +167,37 @@ class Run(Case):
         calls = re.findall(r'docker\(\[("[a-z]+", "prune"[^\]]*)', NODECTL.read_text(encoding="utf-8"))
         self.assertEqual(len(calls), 1)
         self.assertTrue(calls[0].startswith('"builder", "prune"'))
+
+
+class SharedMark(Case):
+    """Docker before 29.10 marks cache as shared with images that is not, and keeps it: there, --all is needed."""
+
+    def test_which_docker(self):
+        containerd, overlay = self.docker.store, '[["Backing Filesystem","extfs"],["Supports d_type","true"]]'
+        for version, store, wrong in (("29.1.0", containerd, True), ("29.8.2", containerd, True), ("29.9.1", containerd, True),
+                                      ("29.10.0", containerd, False), ("30.0.1", containerd, False), ("28.5.2", overlay, False),
+                                      ("29.8.2", overlay, False), ("28.5.2", containerd, True), ("", "", False)):
+            with self.subTest(version=version, store=store):
+                self.docker.version, self.docker.store = version, store
+                self.assertEqual(nc.docker_mixes_up_shared_cache(), version if wrong else None)
+
+    def test_prune_with_all_and_a_warning(self):
+        self.docker.version = "29.8.2"
+        self.cache = [[], [record("a", size=5, Shared=True)], [record("b", size=2, Shared=True)]]
+        res = self.answer()
+        self.assertEqual(self.docker.prunes, [["builder", "prune", "--force", "--all", "--filter", "until=168h"]])
+        self.assertEqual((res["data"]["cache_before_bytes"], res["data"]["cache_after_bytes"]), (5, 2))
+        self.assertEqual([w["code"] for w in res["warnings"]], ["BUILD_CACHE_SHARED"])
+
+    def test_estimate_counts_marked_records(self):
+        self.docker.version = "29.8.2"
+        self.cache = [[record("old", size=7, Shared=True), record("new", size=3, Shared=True, used=ago(hours=1))]]
+        res = self.answer("dry-run")
+        self.assertEqual((res["data"]["cache_bytes"], res["data"]["freeable_bytes_estimate"]), (10, 7))
+        self.assertEqual((self.docker.prunes, len(res["warnings"])), ([], 1))
+
+    def test_nothing_of_it_otherwise(self):
+        self.assertEqual(self.answer()["warnings"], [])
 
 
 class RunningWork(Case):

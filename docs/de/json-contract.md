@@ -237,6 +237,7 @@ Eine Warnung hält den Befehl nicht auf; `ok` bleibt `true`. Sie weist auf etwas
 | `DOCKER_UNAVAILABLE` | `status` erreicht Docker nicht. |
 | `DISK_LOW` | Weniger als 10 % der Platte sind frei. |
 | `DEAD_CONTAINERS` | Tote Container-Einträge ohne Namen; harmlos, sie verschwinden beim nächsten Neustart von Docker. |
+| `BUILD_CACHE_SHARED` | Docker vor 29.10 erkennt nicht, welchen Build-Cache Images noch nutzen; `cleanup` löscht auch den Cache hinter vorhandenen Images, wenn er so lange unbenutzt ist. Die Images bleiben. |
 | `WATCHDOG_GAVE_UP` | Der Watchdog hat nach drei Versuchen innerhalb einer Stunde aufgehört, bei einer App einzugreifen; in `logs` schauen. |
 | `WATCHDOG_ACTION_FAILED` | Ein Neustart oder Neuanlegen durch den Watchdog schlug fehl. |
 | `PROXY_TARGET_UNREACHABLE` | Das Ziel einer Proxy-App antwortet nicht. |

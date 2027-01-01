@@ -70,6 +70,8 @@ on a small ext4 disk (btrfs frees space late, so `freed_bytes` would be 0):
 - [ ] `node update` of an older node: `nodectl-cleanup.timer` is enabled, two hours before the backup, and has not run yet
 - [ ] Old cache is gone after `cleanup`, fresh cache is still used; `freed_bytes` matches the cache that went
 - [ ] `rollback` to the image before works after `cleanup`
+- [ ] The same on Docker before 29.10 with the containerd image store and the base image on the node (`docker pull alpine:3`):
+      old cache goes as well, with the warning `BUILD_CACHE_SHARED`
 - [ ] `build_cache_days` 0: nothing is deleted by hand, by the timer or on a full disk
 - [ ] `cleanup` during a deploy: `CONFLICT`; with `--async` it waits; the deploy succeeds. A deploy during a cleanup succeeds
 - [ ] Disk above `alerts.disk_percent`: one run with 24 h, no second one the same day
@@ -219,7 +221,12 @@ confirmation tokens that do not survive a restart of the MCP server, a Garage ex
 ## Build cache cleanup, 2027-01-01
 
 Two OrbStack machines, Ubuntu 24.04 arm64, set up with nodectl 0.12.2 and then updated: Docker 29.10.2 with the
-containerd image store and Docker 28.5.2 with overlay2, Docker's data on ext4. All checks under "Build cache" passed on both.
+containerd image store and Docker 28.5.2 with overlay2, Docker's data on ext4. All checks under "Build cache" passed on both,
+and then on 29.1.0 and 29.8.2 with the containerd image store.
+
+- Docker 29.1.0 to 29.9.1 with the containerd image store mark cache as shared with an image as soon as its base image is on
+  the node as an image. `docker builder prune` without `--all` then deletes none of it. 29.10.0 and overlay2 are right.
+  `cleanup` adds `--all` on the versions concerned; images started and `rollback` worked on all of them.
 
 - `until` counts from the last use. Of two layers built 23 seconds before, `until=12s` deleted the one not used since and
   kept the one used 2 seconds before.

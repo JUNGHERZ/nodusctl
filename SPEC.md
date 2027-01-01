@@ -553,6 +553,9 @@ deletes the build cache that no build has used for `build_cache_days` (`config s
 `docker builder prune --force --filter until=<days × 24>h` and nothing else: never images, containers or volumes, never
 `docker system prune`, no restart or configuration of the Docker daemon. `until` counts from the last use, and layers that
 an image uses stay (tested with Docker 28.5 on overlay2 and 29.10 with the containerd image store).
+- Docker before 29.10 with the containerd image store takes cache for shared with an image as soon as its base image is on
+  the node as an image, and then never prunes it. There, `cleanup` adds `--all`: images still stay, but the cache behind
+  them goes too once unused for so long. The answer says so (`BUILD_CACHE_SHARED`), and its sizes include layers of images.
 - It waits while an app operation (lock of the app) or any build (`InUse` in the Engine API) is running: the timer and jobs
   up to 30 min, then `skipped`; by hand without `--async` it is `CONFLICT`. A deploy that starts meanwhile is not held up;
   BuildKit protects what a running build uses.
